@@ -6,7 +6,6 @@ import com.autotests.lichessbackend.util.GameResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -23,13 +22,9 @@ public class LichessClient {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
 
-    public LichessClient() {
-        this.restClient = RestClient.builder()
-                .baseUrl("https://lichess.org")
-                .defaultHeader(HttpHeaders.ACCEPT, "application/x-ndjson")
-                .build();
-
-        this.objectMapper = new ObjectMapper();
+    public LichessClient(RestClient lichessRestClient, ObjectMapper objectMapper) {
+        this.restClient = lichessRestClient;
+        this.objectMapper = objectMapper;
     }
 
     public List<LichessGameDto> fetchGamesByUsername(String username, int max) {
@@ -91,7 +86,7 @@ public class LichessClient {
         String opponentUsername = playerIsWhite ? blackName : whiteName;
 
         String winner = gameNode.path("winner").asText("");
-        String result = resolveResult(playerIsWhite, winner);
+        GameResult result = resolveResult(playerIsWhite, winner);
 
         String openingName = gameNode.path("opening").path("name").asText("Unknown opening");
         String speed = gameNode.path("speed").asText("unknown");
@@ -113,7 +108,7 @@ public class LichessClient {
         );
     }
 
-    private String resolveResult(boolean playerIsWhite, String winner) {
+    private GameResult resolveResult(boolean playerIsWhite, String winner) {
         if (winner == null || winner.isBlank()) {
             return GameResult.DRAW;
         }

@@ -1,5 +1,6 @@
 package com.autotests.lichessbackend.entity;
 
+import com.autotests.lichessbackend.util.GameResult;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -23,7 +24,8 @@ public class Game {
     private String opponentUsername;
 
     @Column(nullable = false)
-    private String result;
+    @Enumerated(EnumType.STRING)
+    private GameResult result;
 
     private String openingName;
     private String speed;

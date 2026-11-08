@@ -6,6 +6,7 @@ import com.autotests.lichessbackend.dto.PlayerStatsDto;
 import com.autotests.lichessbackend.dto.SyncResponseDto;
 import com.autotests.lichessbackend.entity.Player;
 import com.autotests.lichessbackend.service.PlayerService;
+import com.autotests.lichessbackend.service.PlayerSyncService;
 import com.autotests.lichessbackend.service.StatsService;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -19,17 +20,19 @@ import org.springframework.web.bind.annotation.*;
 public class PlayerController {
 
     private final PlayerService playerService;
+    private final PlayerSyncService playerSyncService;
     private final StatsService statsService;
 
-    public PlayerController(PlayerService playerService, StatsService statsService) {
+    public PlayerController(PlayerService playerService, StatsService statsService, PlayerSyncService playerSyncService) {
         this.playerService = playerService;
+        this.playerSyncService = playerSyncService;
         this.statsService = statsService;
     }
 
     @PostMapping("/{username}/sync")
     public SyncResponseDto sync(@PathVariable String username) {
         log.info("REST sync request for player: {}", username);
-        return playerService.syncPlayerGames(username);
+        return playerSyncService.syncPlayerGames(username);
     }
 
     @GetMapping("/{username}")

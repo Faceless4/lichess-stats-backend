@@ -1,5 +1,10 @@
 package com.autotests.lichessbackend.dto;
 
+import com.autotests.lichessbackend.util.GameResult;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -8,12 +13,19 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 public class AddGameDto {
+    @NotBlank
+    @Size(max = 255)
     private String lichessGameId;
+    @NotBlank
+    @Size(max = 255)
     private String opponentUsername;
-    private String result;
+    @NotNull
+    private GameResult result;
     private String openingName;
     private String speed;
     private Boolean rated;
     private LocalDateTime playedAt;
+    @NotNull
+    @Positive
     private Long playerId;
 }

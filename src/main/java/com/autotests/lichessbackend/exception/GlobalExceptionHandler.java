@@ -42,10 +42,34 @@ public class GlobalExceptionHandler {
         return Map.of("timestamp", Instant.now(), "status", 404, "error", "Not Found", "message", exception.getMessage());
     }
 
+    @ExceptionHandler(ConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, Object> handleConflict(ConflictException exception) {
+        return Map.of("status", 409, "message", exception.getMessage());
+    }
+
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public Map<String, Object> handleAuthentication() {
+        return Map.of("status", 401, "message", "Invalid credentials");
+    }
+
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, Object> handleAccessDenied() {
+        return Map.of("status", 403, "message", "Access denied");
+    }
+
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, Object> handleUnreadableRequest() {
+        return Map.of("status", 400, "message", "Invalid request body");
+    }
+
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public Map<String, Object> handleGeneralException(Exception exception) {
         log.error("Unexpected application error", exception);
-        return Map.of("timestamp", Instant.now(), "status", 500, "error", "Internal Server Error", "message", exception.getMessage());
+        return Map.of("timestamp", Instant.now(), "status", 500, "error", "Internal Server Error", "message", "Unexpected application error");
     }
 }

@@ -1,6 +1,7 @@
 package com.autotests.lichessbackend.dto;
 
 
+import com.autotests.lichessbackend.util.GameResult;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -11,7 +12,7 @@ import java.time.LocalDateTime;
 public class LichessGameDto {
     private String gameId;
     private String opponentUsername;
-    private String result;
+    private GameResult result;
     private String openingName;
     private String speed;
     private Boolean rated;

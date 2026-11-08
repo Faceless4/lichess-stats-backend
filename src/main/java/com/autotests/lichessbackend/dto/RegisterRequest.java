@@ -1,6 +1,5 @@
 package com.autotests.lichessbackend.dto;
 
-import com.autotests.lichessbackend.util.Role;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -10,7 +9,6 @@ public record RegisterRequest(
         String username,
         @NotBlank(message = "Password is required")
         @Size(min = 6, max = 50, message = "Password must be between 6 and 50 characters")
-        String password,
-        Role role
+        String password
 ) {
 }

@@ -2,6 +2,7 @@ package com.autotests.lichessbackend.controller;
 
 import com.autotests.lichessbackend.dto.AddPlayerDto;
 import com.autotests.lichessbackend.service.PlayerService;
+import com.autotests.lichessbackend.service.PlayerSyncService;
 import com.autotests.lichessbackend.service.StatsService;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -16,10 +17,12 @@ import org.springframework.web.bind.annotation.*;
 public class PageController {
 
     private final PlayerService playerService;
+    private final PlayerSyncService playerSyncService;
     private final StatsService statsService;
 
-    public PageController(PlayerService playerService, StatsService statsService) {
+    public PageController(PlayerService playerService, StatsService statsService, PlayerSyncService playerSyncService) {
         this.playerService = playerService;
+        this.playerSyncService = playerSyncService;
         this.statsService = statsService;
     }
 
@@ -63,7 +66,7 @@ public class PageController {
     public String syncPlayer(@PathVariable String username) {
         log.info("Sync requested from UI for player: {}", username);
 
-        playerService.syncPlayerGames(username);
+        playerSyncService.syncPlayerGames(username);
 
         log.info("Sync finished from UI for player: {}", username);
 

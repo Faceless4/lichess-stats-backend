@@ -11,7 +11,11 @@ Requires Java 25 and Maven 3.9+. The Maven wrapper is also available.
 - PlayerSyncService fetches games before invoking PlayerGameImportService.
 - PlayerGameImportService saves the fetched batch in one transaction. A failed batch rolls back entirely.
 - LichessClient receives RestClient and Spring's ObjectMapper through its constructor. HTTP timeouts and the import limit are configurable.
-- GameResult is a string-backed enum: WIN, LOSS, DRAW. JSON field names and valid result values are unchanged.
+- GameResult is a string-backed enum: WIN, LOSS, DRAW.
+- A stored game represents one player's perspective. The pair (player_id, lichess_game_id) is unique, so both players can store the same Lichess game with their own results.
+- Game and player HTTP responses are DTOs. Games expose playerId instead of a nested player; players expose storedGames and timestamps instead of nested games.
+- DTOs are materialized in service transactions; Open Session in View is disabled. Player list counts are aggregated in the database.
+- The public players page reads server-rendered DTOs. Its forms call the authenticated REST API with the browser's JWT; the old MVC POST routes have been removed.
 
 ## Local development
 
@@ -48,7 +52,9 @@ The prod profile has no fallback credentials or signing key. H2 console is disab
 Use persistent PostgreSQL storage and backups; application configuration does not provision a database server.
 The database account must be allowed to apply Flyway migrations.
 
-Migration files live in src/main/resources/db/migration. V1 initializes a fresh database on both H2 and PostgreSQL.
+SQL migrations live in src/main/resources/db/migration; Java migrations live in src/main/java/db/migration.
+V1 initializes a fresh database. V2 replaces the generated global game-ID constraint with per-player uniqueness, without rewriting existing records.
+The Java migration discovers the generated constraint name through information_schema on H2/PostgreSQL, so V1 stays unchanged.
 For an existing non-empty database, plan a reviewed baseline/data migration first; automatic baselining is intentionally disabled.
 Do not modify migrations that have already been applied: add a new version instead.
 Rotate any previously deployed signing key that was stored in source control.
@@ -61,14 +67,12 @@ mvn test
 
 The test profile uses a separate H2 database with the same Flyway migration and Hibernate schema validation.
 Tests cover authentication, registration privileges, request validation, result mapping, upstream failures,
-idempotent imports, and transaction rollback. Unit HTTP tests use a mock server and do not contact Lichess.
+idempotent imports, transaction rollback, shared games for two players, V1-to-V2 migration with existing data,
+DTO serialization with Open Session in View disabled, and anonymous write rejection. Unit HTTP tests use a mock server and do not contact Lichess.
 A run against H2 does not replace validation against a real PostgreSQL instance before deployment.
 
 ## Remaining limitations
 
 - Synchronization imports only the latest 30 games by default (lichess.sync.max-games), not the complete history.
-- The existing model has one player per game and globally unique Lichess IDs. A shared game is not yet represented in both players' histories.
 - Simultaneous imports may conflict on database uniqueness constraints; concurrency coordination is not implemented.
-- Some REST endpoints still return JPA entities. Response DTOs are a separate follow-up.
-- The server-rendered player forms retain their existing public write routes. They need a coordinated UI/authentication change before deployment.
 - Logging out removes the browser token; server-side JWT revocation is not implemented.

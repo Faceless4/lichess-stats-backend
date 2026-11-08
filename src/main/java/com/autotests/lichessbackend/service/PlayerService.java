@@ -39,29 +39,30 @@ public class PlayerService {
         Player player = getPlayerEntity(username);
         long storedGames = gameRepository.countByPlayer(player);
 
-        return new PlayerResponseDto(player.getId(), player.getUsername(), (int) storedGames);
+        return PlayerResponseDto.from(player, storedGames);
     }
 
     @Transactional(readOnly = true)
-    public Page<Player> getAllPlayers(Pageable pageable) {
+    public Page<PlayerResponseDto> getAllPlayers(Pageable pageable) {
         log.debug("Getting all players with pageable: {}", pageable);
-        return playerRepository.findAll(pageable);
+        return playerRepository.findResponses(pageable);
     }
 
     @Transactional(readOnly = true)
-    public Player getPlayerById(Long id) {
+    public PlayerResponseDto getPlayerById(Long id) {
         log.debug("Getting player by id: {}", id);
-        return playerRepository.findById(id)
+        Player player = playerRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Player not found with id: " + id));
+        return PlayerResponseDto.from(player, gameRepository.countByPlayer(player));
     }
 
     @Transactional
-    public Player addPlayer(AddPlayerDto dto) {
+    public PlayerResponseDto addPlayer(AddPlayerDto dto) {
         log.info("Adding player: {}", dto.getUsername());
         Player player = new Player();
         player.setUsername(dto.getUsername());
         Player savedPlayer = playerRepository.save(player);
         log.info("Player saved with id: {}", savedPlayer.getId());
-        return savedPlayer;
+        return PlayerResponseDto.from(savedPlayer, 0);
     }
 }

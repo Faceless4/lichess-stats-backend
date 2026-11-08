@@ -24,8 +24,13 @@ class GameServiceTest {
     @Test
     void returnsExistingGame() {
         Game game = new Game();
+        Player player = new Player();
+        player.setId(2L);
+        game.setPlayer(player);
+        game.setId(1L);
         when(games.findById(1L)).thenReturn(Optional.of(game));
-        assertSame(game, service.getGameById(1L));
+        assertEquals(1L, service.getGameById(1L).id());
+        assertEquals(2L, service.getGameById(1L).playerId());
     }
 
     @Test
@@ -36,6 +41,7 @@ class GameServiceTest {
     @Test
     void savesGameWithItsPlayerAndResult() {
         Player player = new Player();
+        player.setId(1L);
         AddGameDto dto = new AddGameDto();
         dto.setPlayerId(1L);
         dto.setLichessGameId("game1234");
@@ -43,10 +49,10 @@ class GameServiceTest {
         dto.setResult(GameResult.WIN);
         when(players.findById(1L)).thenReturn(Optional.of(player));
         when(games.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        Game result = service.addGame(dto);
-        assertAll(() -> assertSame(player, result.getPlayer()),
-                () -> assertEquals(GameResult.WIN, result.getResult()),
-                () -> assertEquals("game1234", result.getLichessGameId()));
+        var result = service.addGame(dto);
+        assertAll(() -> assertEquals(player.getId(), result.playerId()),
+                () -> assertEquals(GameResult.WIN, result.result()),
+                () -> assertEquals("game1234", result.lichessGameId()));
     }
 
     @Test

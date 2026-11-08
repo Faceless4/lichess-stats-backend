@@ -33,6 +33,21 @@ class PlayerGameImportIntegrationTest {
         var invalid = new LichessGameDto("invalid-game", null, GameResult.WIN, null, null, null, null);
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> importer.storeGames("rollback-player", List.of(valid, invalid)));
         assertTrue(players.findByUsernameIgnoreCase("rollback-player").isEmpty());
-        assertTrue(games.findByLichessGameId("rollback-game").isEmpty());
+        assertFalse(games.existsByLichessGameId("rollback-game"));
+    }
+
+    @Autowired StatsService stats;
+
+    @Test
+    void sameGameIsStoredForBothPlayersWithOppositeResults() {
+        var aliceGame = new LichessGameDto("shared-game", "shared-bob", GameResult.WIN, "Italian", "blitz", true, null);
+        var bobGame = new LichessGameDto("shared-game", "shared-alice", GameResult.LOSS, "Italian", "blitz", true, null);
+        importer.storeGames("shared-alice", List.of(aliceGame));
+        importer.storeGames("shared-bob", List.of(bobGame));
+        var repeated = importer.storeGames("shared-bob", List.of(bobGame));
+        assertAll(() -> assertEquals(1, stats.getStats("shared-alice").getWins()),
+                () -> assertEquals(1, stats.getStats("shared-bob").getLosses()),
+                () -> assertEquals(1, repeated.getTotalStoredGames()),
+                () -> assertEquals(0, repeated.getImportedGames()));
     }
 }

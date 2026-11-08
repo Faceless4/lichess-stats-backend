@@ -8,7 +8,8 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "games")
+@Table(name = "games", uniqueConstraints = @UniqueConstraint(
+        name = "uq_games_player_lichess", columnNames = {"player_id", "lichess_game_id"}))
 @Getter
 @Setter
 public class Game {
@@ -17,7 +18,7 @@ public class Game {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String lichessGameId;
 
     @Column(nullable = false)

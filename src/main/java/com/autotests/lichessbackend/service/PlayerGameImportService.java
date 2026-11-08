@@ -33,7 +33,7 @@ public class PlayerGameImportService {
         log.debug("Fetched {} games from Lichess for player: {}", fetchedGames.size(), username);
         int importedCount = 0;
         for (LichessGameDto dto : fetchedGames) {
-            if (gameRepository.findByLichessGameId(dto.getGameId()).isPresent()) {
+            if (gameRepository.existsByPlayerAndLichessGameId(player, dto.getGameId())) {
                 log.trace("Game already exists, skipping: {}", dto.getGameId());
                 continue;
             }

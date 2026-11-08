@@ -1,6 +1,8 @@
 package com.autotests.lichessbackend.service;
 
 import com.autotests.lichessbackend.dto.AddGameDto;
+import com.autotests.lichessbackend.dto.GameResponseDto;
+import com.autotests.lichessbackend.exception.ConflictException;
 import com.autotests.lichessbackend.entity.Game;
 import com.autotests.lichessbackend.entity.Player;
 import com.autotests.lichessbackend.exception.NotFoundException;
@@ -25,26 +27,30 @@ public class GameService {
     }
 
     @Transactional(readOnly = true)
-    public Page<Game> getAllGames(Pageable pageable) {
+    public Page<GameResponseDto> getAllGames(Pageable pageable) {
         log.debug("Getting all games with pageable: {}", pageable);
-        return gameRepository.findAll(pageable);
+        return gameRepository.findAll(pageable).map(GameResponseDto::from);
     }
 
     @Transactional(readOnly = true)
-    public Game getGameById(Long id) {
+    public GameResponseDto getGameById(Long id) {
         log.debug("Getting game by id: {}", id);
 
         return gameRepository.findById(id)
+                .map(GameResponseDto::from)
                 .orElseThrow(() -> new NotFoundException("Game not found with id: " + id));
     }
 
     @Transactional
-    public Game addGame(AddGameDto dto) {
+    public GameResponseDto addGame(AddGameDto dto) {
         log.info("Adding game with lichessGameId: {}", dto.getLichessGameId());
 
         Player player = playerRepository.findById(dto.getPlayerId())
                 .orElseThrow(() -> new NotFoundException("Player not found with id: " + dto.getPlayerId()));
 
+        if (gameRepository.existsByPlayerAndLichessGameId(player, dto.getLichessGameId())) {
+            throw new ConflictException("Game already exists for this player");
+        }
         Game game = new Game();
         game.setLichessGameId(dto.getLichessGameId());
         game.setOpponentUsername(dto.getOpponentUsername());
@@ -59,6 +65,6 @@ public class GameService {
 
         log.info("Game saved with id: {}", savedGame.getId());
 
-        return savedGame;
+        return GameResponseDto.from(savedGame);
     }
 }

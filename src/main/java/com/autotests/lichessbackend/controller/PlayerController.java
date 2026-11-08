@@ -4,7 +4,6 @@ import com.autotests.lichessbackend.dto.AddPlayerDto;
 import com.autotests.lichessbackend.dto.PlayerResponseDto;
 import com.autotests.lichessbackend.dto.PlayerStatsDto;
 import com.autotests.lichessbackend.dto.SyncResponseDto;
-import com.autotests.lichessbackend.entity.Player;
 import com.autotests.lichessbackend.service.PlayerService;
 import com.autotests.lichessbackend.service.PlayerSyncService;
 import com.autotests.lichessbackend.service.StatsService;
@@ -48,19 +47,19 @@ public class PlayerController {
     }
 
     @GetMapping
-    public Page<Player> getAllPlayers(Pageable pageable) {
+    public Page<PlayerResponseDto> getAllPlayers(Pageable pageable) {
         log.trace("REST get all players with pageable: {}", pageable);
         return playerService.getAllPlayers(pageable);
     }
 
     @GetMapping("/id/{id}")
-    public Player getPlayerById(@PathVariable Long id) {
+    public PlayerResponseDto getPlayerById(@PathVariable Long id) {
         log.trace("REST get player by id: {}", id);
         return playerService.getPlayerById(id);
     }
 
     @PostMapping
-    public Player addPlayer(@Valid @RequestBody AddPlayerDto dto) {
+    public PlayerResponseDto addPlayer(@Valid @RequestBody AddPlayerDto dto) {
         log.info("REST add player request: {}", dto.getUsername());
         return playerService.addPlayer(dto);
     }

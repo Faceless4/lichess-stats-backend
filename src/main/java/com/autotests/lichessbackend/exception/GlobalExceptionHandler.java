@@ -66,6 +66,12 @@ public class GlobalExceptionHandler {
         return Map.of("status", 400, "message", "Invalid request body");
     }
 
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
+    public Map<String, Object> handleUnsupportedMethod() {
+        return Map.of("status", 405, "message", "HTTP method is not supported for this endpoint");
+    }
+
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public Map<String, Object> handleGeneralException(Exception exception) {

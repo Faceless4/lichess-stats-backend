@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
+    <meta charset="UTF-8">
     <title>Players</title>
+    <script src="/js/players.js" defer></script>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css"
           rel="stylesheet">
@@ -13,20 +15,18 @@
 
     <h1 class="mb-4">Lichess Players</h1>
 
-    <form th:action="@{/players-page}" th:object="${playerForm}" method="post" class="mb-4">
+    <p id="auth-message" hidden>Sign in to add players or synchronize games. <a href="/login.html">Sign in</a></p>
+    <p id="request-message" role="status" aria-live="polite"></p>
+    <form action="/api/players" method="post" data-player-form class="mb-4">
 
         <div class="mb-3">
             <label for="username" class="form-label">Lichess username</label>
 
             <input id="username"
                    type="text"
-                   th:field="*{username}"
+                   name="username" required minlength="3" maxlength="20"
                    class="form-control">
 
-            <div class="text-danger"
-                 th:if="${#fields.hasErrors('username')}"
-                 th:errors="*{username}">
-            </div>
         </div>
 
         <button type="submit" class="btn btn-primary">Add player</button>
@@ -49,7 +49,7 @@
             <td th:text="${player.username}"></td>
             <td th:text="${player.createdAt}"></td>
             <td>
-                <form th:action="@{'/players-page/' + ${player.username} + '/sync'}"
+                <form th:action="@{/api/players/{username}/sync(username=${player.username})}" data-sync-form
                       method="post"
                       class="d-inline">
                     <button type="submit" class="btn btn-sm btn-success">

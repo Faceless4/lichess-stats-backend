@@ -20,10 +20,12 @@ public class GameService {
 
     private final GameRepository gameRepository;
     private final PlayerRepository playerRepository;
+    private final PlayerWriteLock writeLock;
 
-    public GameService(GameRepository gameRepository, PlayerRepository playerRepository) {
+    public GameService(GameRepository gameRepository, PlayerRepository playerRepository, PlayerWriteLock writeLock) {
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
+        this.writeLock = writeLock;
     }
 
     @Transactional(readOnly = true)
@@ -41,6 +43,7 @@ public class GameService {
                 .orElseThrow(() -> new NotFoundException("Game not found with id: " + id));
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public GameResponseDto addGame(AddGameDto dto) {
         log.info("Adding game with lichessGameId: {}", dto.getLichessGameId());
@@ -48,6 +51,7 @@ public class GameService {
         Player player = playerRepository.findById(dto.getPlayerId())
                 .orElseThrow(() -> new NotFoundException("Player not found with id: " + dto.getPlayerId()));
 
+        writeLock.acquire(player.getUsername());
         if (gameRepository.existsByPlayerAndLichessGameId(player, dto.getLichessGameId())) {
             throw new ConflictException("Game already exists for this player");
         }

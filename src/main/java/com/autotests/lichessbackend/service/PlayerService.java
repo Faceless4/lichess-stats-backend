@@ -18,11 +18,13 @@ public class PlayerService {
 
     private final PlayerRepository playerRepository;
     private final GameRepository gameRepository;
+    private final PlayerWriteLock writeLock;
 
     public PlayerService(PlayerRepository playerRepository,
-                         GameRepository gameRepository) {
+                         GameRepository gameRepository, PlayerWriteLock writeLock) {
         this.playerRepository = playerRepository;
         this.gameRepository = gameRepository;
+        this.writeLock = writeLock;
     }
 
     @Transactional(readOnly = true)
@@ -59,6 +61,10 @@ public class PlayerService {
     @Transactional
     public PlayerResponseDto addPlayer(AddPlayerDto dto) {
         log.info("Adding player: {}", dto.getUsername());
+        writeLock.acquire(dto.getUsername());
+        if (playerRepository.findByUsernameIgnoreCase(dto.getUsername()).isPresent()) {
+            throw new com.autotests.lichessbackend.exception.ConflictException("Player already exists");
+        }
         Player player = new Player();
         player.setUsername(dto.getUsername());
         Player savedPlayer = playerRepository.save(player);

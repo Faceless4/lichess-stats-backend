@@ -74,5 +74,21 @@ A run against H2 does not replace validation against a real PostgreSQL instance 
 ## Remaining limitations
 
 - Synchronization imports only the latest 30 games by default (lichess.sync.max-games), not the complete history.
-- Simultaneous imports may conflict on database uniqueness constraints; concurrency coordination is not implemented.
+- Player writes use 64 database lock buckets keyed by case-insensitive username. This coordinates creation and imports across instances; unrelated names sharing a bucket serialize too. Network requests occur before acquiring these locks.
 - Logging out removes the browser token; server-side JWT revocation is not implemented.
+
+## Data integrity
+
+Manual game creation requires ADMIN; regular users import through Lichess.
+Player display names are preserved, with a separate unique canonical username.
+V3 refuses to migrate case-colliding existing players; resolve those records explicitly before retrying.
+All application player/game writers acquire the same database lock before checking or inserting.
+
+Run PostgreSQL transaction and concurrency tests with Docker available:
+
+~~~powershell
+mvn test -Ppostgres
+~~~
+
+The default test run uses H2. The postgres profile additionally runs the import contract against PostgreSQL 17 using Testcontainers; it fails if Docker is unavailable.
+GitHub Actions runs the postgres profile on pushes and pull requests.

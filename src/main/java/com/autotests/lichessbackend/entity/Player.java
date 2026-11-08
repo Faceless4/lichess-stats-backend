@@ -22,6 +22,9 @@ public class Player {
     @Column(nullable = false, unique = true)
     private String username;
 
+    @Column(nullable = false, unique = true)
+    private String canonicalUsername;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -30,12 +33,14 @@ public class Player {
 
     @PrePersist
     public void onCreate() {
+        canonicalUsername = username.toLowerCase(java.util.Locale.ROOT);
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
     }
 
     @PreUpdate
     public void onUpdate() {
+        canonicalUsername = username.toLowerCase(java.util.Locale.ROOT);
         updatedAt = LocalDateTime.now();
     }
 }

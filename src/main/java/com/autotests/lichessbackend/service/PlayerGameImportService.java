@@ -18,11 +18,13 @@ import java.util.List;
 public class PlayerGameImportService {
     private final PlayerRepository playerRepository;
     private final GameRepository gameRepository;
+    private final PlayerWriteLock writeLock;
 
     @Transactional
     public SyncResponseDto storeGames(String username, List<LichessGameDto> fetchedGames) {
         log.info("Starting sync for player: {}", username);
 
+        writeLock.acquire(username);
         Player player = playerRepository.findByUsernameIgnoreCase(username)
                 .orElseGet(() -> {
                     log.debug("Player not found. Creating new player: {}", username);

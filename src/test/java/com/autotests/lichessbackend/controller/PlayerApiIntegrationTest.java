@@ -59,6 +59,9 @@ class PlayerApiIntegrationTest {
     @Test
     void authenticatedUserCanCreatePlayerAndGameAndReadBoundedDtos() throws Exception {
         String token = register("resource-user");
+        var admin = users.findByUsername("resource-user").orElseThrow();
+        admin.setRole(com.autotests.lichessbackend.util.Role.ADMIN);
+        users.save(admin);
         var response = mvc.perform(post("/api/players").header("Authorization", token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"resource-player\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.storedGames").value(0))
@@ -122,6 +125,18 @@ class PlayerApiIntegrationTest {
         mvc.perform(get("/api/admin/dashboard").header("Authorization", token))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/logs-page").header("Authorization", token))
+                .andExpect(status().isForbidden());
+    }
+
+
+    @Test
+    void regularUserCannotAddManualGames() throws Exception {
+        String token = register("manual-denied-user");
+        mvc.perform(post("/api/games").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"playerId":1,"lichessGameId":"fake","opponentUsername":"bob","result":"WIN"}
+                        """))
                 .andExpect(status().isForbidden());
     }
 

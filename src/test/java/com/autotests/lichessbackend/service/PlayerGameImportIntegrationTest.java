@@ -50,4 +50,38 @@ class PlayerGameImportIntegrationTest {
                 () -> assertEquals(1, repeated.getTotalStoredGames()),
                 () -> assertEquals(0, repeated.getImportedGames()));
     }
+
+    @Test
+    void concurrentImportsCreateOnePlayerAndOneGame() throws Exception {
+        var dto = new LichessGameDto("concurrent-game", "opponent", GameResult.WIN, null, null, null, null);
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Integer> task = () -> {
+                ready.countDown();
+                if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Start timed out");
+                return importer.storeGames("concurrent-player", List.of(dto)).getImportedGames();
+            };
+            var first = executor.submit(task);
+            var second = executor.submit(task);
+            assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(1, first.get(20, java.util.concurrent.TimeUnit.SECONDS)
+                    + second.get(20, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1, games.countByPlayer(players.findByUsernameIgnoreCase("concurrent-player").orElseThrow()));
+    }
+
+    @Autowired PlayerService playerService;
+
+    @Test
+    void caseVariantsAreRejectedWithoutCreatingAnotherPlayer() {
+        var dto = new com.autotests.lichessbackend.dto.AddPlayerDto();
+        dto.setUsername("CasePlayer");
+        playerService.addPlayer(dto);
+        dto.setUsername("caseplayer");
+        assertThrows(com.autotests.lichessbackend.exception.ConflictException.class,
+                () -> playerService.addPlayer(dto));
+        assertEquals("CasePlayer", players.findByUsernameIgnoreCase("CASEPLAYER").orElseThrow().getUsername());
+    }
 }

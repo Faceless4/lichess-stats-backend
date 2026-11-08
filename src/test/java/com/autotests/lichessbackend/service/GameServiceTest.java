@@ -19,6 +19,7 @@ import static org.mockito.Mockito.*;
 class GameServiceTest {
     @Mock GameRepository games;
     @Mock PlayerRepository players;
+    @Mock PlayerWriteLock writeLock;
     @InjectMocks GameService service;
 
     @Test
@@ -42,6 +43,7 @@ class GameServiceTest {
     void savesGameWithItsPlayerAndResult() {
         Player player = new Player();
         player.setId(1L);
+        player.setUsername("alice");
         AddGameDto dto = new AddGameDto();
         dto.setPlayerId(1L);
         dto.setLichessGameId("game1234");

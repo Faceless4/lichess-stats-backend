@@ -17,7 +17,7 @@ class GameUniquenessMigrationTest {
             statement.execute("INSERT INTO games (id, lichess_game_id, opponent_username, result, player_id) "
                     + "VALUES (10, 'shared', 'bob', 'WIN', 1)");
         }
-        Flyway.configure().dataSource(url, "sa", "").load().migrate();
+        Flyway.configure().dataSource(url, "sa", "").target("2").load().migrate();
         try (var connection = DriverManager.getConnection(url, "sa", "");
              var statement = connection.createStatement()) {
             try (var rows = statement.executeQuery("SELECT id, result FROM games WHERE player_id = 1")) {

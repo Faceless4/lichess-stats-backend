@@ -49,12 +49,21 @@ class GameServiceTest {
         dto.setLichessGameId("game1234");
         dto.setOpponentUsername("opponent");
         dto.setResult(GameResult.WIN);
+        dto.setOpeningName("Italian");
+        dto.setSpeed("blitz");
+        dto.setRated(true);
+        dto.setPlayedAt(java.time.LocalDateTime.of(2026, 1, 2, 12, 30));
         when(players.findById(1L)).thenReturn(Optional.of(player));
         when(games.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var result = service.addGame(dto);
         assertAll(() -> assertEquals(player.getId(), result.playerId()),
                 () -> assertEquals(GameResult.WIN, result.result()),
-                () -> assertEquals("game1234", result.lichessGameId()));
+                () -> assertEquals("game1234", result.lichessGameId()),
+                () -> assertEquals("opponent", result.opponentUsername()),
+                () -> assertEquals("Italian", result.openingName()),
+                () -> assertEquals("blitz", result.speed()),
+                () -> assertEquals(true, result.rated()),
+                () -> assertEquals(dto.getPlayedAt(), result.playedAt()));
     }
 
     @Test

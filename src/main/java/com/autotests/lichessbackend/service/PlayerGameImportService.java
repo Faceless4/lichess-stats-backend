@@ -39,15 +39,7 @@ public class PlayerGameImportService {
                 log.trace("Game already exists, skipping: {}", dto.getGameId());
                 continue;
             }
-            Game game = new Game();
-            game.setLichessGameId(dto.getGameId());
-            game.setOpponentUsername(dto.getOpponentUsername());
-            game.setResult(dto.getResult());
-            game.setOpeningName(dto.getOpeningName());
-            game.setSpeed(dto.getSpeed());
-            game.setRated(dto.getRated());
-            game.setPlayedAt(dto.getPlayedAt());
-            game.setPlayer(player);
+            Game game = GameMapper.toEntity(dto, player);
             gameRepository.save(game);
             importedCount++;
             log.trace("Imported game: {}", dto.getGameId());
@@ -59,7 +51,7 @@ public class PlayerGameImportService {
                 importedCount,
                 totalStoredGames
         );
-        return new SyncResponseDto(player.getUsername(), importedCount, (int) totalStoredGames);
+        return new SyncResponseDto(player.getUsername(), importedCount, totalStoredGames);
     }
 
 }

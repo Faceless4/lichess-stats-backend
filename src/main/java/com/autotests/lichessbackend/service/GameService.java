@@ -55,15 +55,7 @@ public class GameService {
         if (gameRepository.existsByPlayerAndLichessGameId(player, dto.getLichessGameId())) {
             throw new ConflictException("Game already exists for this player");
         }
-        Game game = new Game();
-        game.setLichessGameId(dto.getLichessGameId());
-        game.setOpponentUsername(dto.getOpponentUsername());
-        game.setResult(dto.getResult());
-        game.setOpeningName(dto.getOpeningName());
-        game.setSpeed(dto.getSpeed());
-        game.setRated(dto.getRated());
-        game.setPlayedAt(dto.getPlayedAt());
-        game.setPlayer(player);
+        Game game = GameMapper.toEntity(dto, player);
 
         Game savedGame = gameRepository.save(game);
 

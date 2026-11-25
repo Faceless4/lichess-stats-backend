@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 
 @Getter
 @Setter
-public class AddGameDto {
+public class AddGameDto implements GameData {
     @NotBlank
     @Size(max = 255)
     private String lichessGameId;

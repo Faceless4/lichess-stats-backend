@@ -9,7 +9,12 @@ import java.time.LocalDateTime;
 
 @Getter
 @AllArgsConstructor
-public class LichessGameDto {
+public class LichessGameDto implements GameData {
+    @Override
+    public String getLichessGameId() {
+        return gameId;
+    }
+
     private String gameId;
     private String opponentUsername;
     private GameResult result;

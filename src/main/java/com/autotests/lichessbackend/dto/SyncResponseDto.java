@@ -9,5 +9,5 @@ import lombok.Getter;
 public class SyncResponseDto {
     private String username;
     private int importedGames;
-    private int totalStoredGames;
+    private long totalStoredGames;
 }

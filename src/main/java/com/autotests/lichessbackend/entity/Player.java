@@ -1,6 +1,7 @@
 package com.autotests.lichessbackend.entity;
 
 
+import com.autotests.lichessbackend.util.PlayerUsername;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -33,14 +34,14 @@ public class Player {
 
     @PrePersist
     public void onCreate() {
-        canonicalUsername = username.toLowerCase(java.util.Locale.ROOT);
+        canonicalUsername = PlayerUsername.canonical(username);
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
     }
 
     @PreUpdate
     public void onUpdate() {
-        canonicalUsername = username.toLowerCase(java.util.Locale.ROOT);
+        canonicalUsername = PlayerUsername.canonical(username);
         updatedAt = LocalDateTime.now();
     }
 }

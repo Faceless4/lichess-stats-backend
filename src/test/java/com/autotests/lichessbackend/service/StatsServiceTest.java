@@ -46,6 +46,20 @@ class StatsServiceTest {
         assertTrue(stats.getMostPlayedOpenings().isEmpty());
     }
 
+    @Test
+    void topFiveOpeningsUseAlphabeticalTieBreakRegardlessOfInputOrder() {
+        Player player = new Player();
+        when(players.getPlayerEntity("alice")).thenReturn(player);
+        when(games.findAllByPlayer(player)).thenReturn(List.of(
+                game(GameResult.WIN, "Z"), game(GameResult.DRAW, "B"),
+                game(GameResult.WIN, "A"), game(GameResult.LOSS, "E"),
+                game(GameResult.WIN, "D"), game(GameResult.WIN, "C")));
+        var stats = service.getStats("alice");
+        assertEquals(List.of("A", "B", "C", "D", "E"),
+                new java.util.ArrayList<>(stats.getMostPlayedOpenings().keySet()));
+        assertEquals(6, stats.getTotalGames());
+    }
+
     private Game game(GameResult result, String opening) {
         Game game = new Game();
         game.setResult(result);

@@ -34,15 +34,11 @@ public class StatsService {
         Player player = playerService.getPlayerEntity(username);
         List<Game> games = gameRepository.findAllByPlayer(player);
         log.debug("Found {} games for player: {}", games.size(), username);
-        long wins = games.stream()
-                .filter(game -> GameResult.WIN.equals(game.getResult()))
-                .count();
-        long losses = games.stream()
-                .filter(game -> GameResult.LOSS.equals(game.getResult()))
-                .count();
-        long draws = games.stream()
-                .filter(game -> GameResult.DRAW.equals(game.getResult()))
-                .count();
+        Map<GameResult, Long> results = games.stream().collect(Collectors.groupingBy(
+                Game::getResult, () -> new java.util.EnumMap<>(GameResult.class), Collectors.counting()));
+        long wins = results.getOrDefault(GameResult.WIN, 0L);
+        long losses = results.getOrDefault(GameResult.LOSS, 0L);
+        long draws = results.getOrDefault(GameResult.DRAW, 0L);
 
         Map<String, Long> openings = games.stream()
                 .collect(Collectors.groupingBy(
@@ -53,7 +49,8 @@ public class StatsService {
                 ))
                 .entrySet()
                 .stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder()))
+                .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder())
+                        .thenComparing(Map.Entry.comparingByKey()))
                 .limit(5)
                 .collect(Collectors.toMap(
                         Map.Entry::getKey,

@@ -1,6 +1,7 @@
 # Lichess Stats Backend
 
-Java 25 / Spring Boot application for importing completed Lichess games and calculating player statistics.
+Java 25 / Spring Boot application for importing completed Lichess games, calculating player statistics,
+and preparing positions for personal training.
 PostgreSQL 18 is used for local development, integration tests, and production. H2 is not a dependency.
 
 ## Local Windows development
@@ -35,6 +36,13 @@ To stop only this project's cluster, preserving all data:
 The application exposes `/login.html`, `/register.html`, `/dashboard.html`, `/players-page`, and Swagger at `/swagger-ui/index.html`.
 The logs page loads `/api/admin/logs` with a Bearer token; log data requires ADMIN.
 Administrators can be assigned through an explicit database update; public registration never accepts a role.
+Registration defaults to `FIRST_USER`: the first account can register, then registration closes automatically.
+Concurrent first registrations are serialized in PostgreSQL. Set `REGISTRATION_MODE=CLOSED` to disable all registrations,
+or explicitly choose `OPEN` for a shared installation. Local development binds to loopback.
+
+After signing in, open `/players-page` and link your Lichess username in **My Lichess profile**.
+Synchronization is restricted to that profile. Linking declares the training account; it does not verify ownership through OAuth.
+The page displays durable job history and supports cancellation. Refresh the page after a successful sync to update the players table.
 
 ## Production configuration
 
@@ -55,11 +63,13 @@ Provision persistent PostgreSQL storage and normal backups. Never use an applica
 ./scripts/Test-Project.ps1
 ./scripts/Test-Project.ps1 -Package
 ./scripts/Test-Project.ps1 -Test LichessClientTest
+./scripts/Test-Project.ps1 -Offline
 ```
 
 The native script creates a uniquely named `lichess_test_<uuid>` database in the project-owned cluster,
 runs tests, and drops only that test database in a finally block. Application data in `lichess` is preserved.
 `-Clean` additionally performs a Maven clean build.
+Use `-Offline` only after dependencies have been downloaded to the local Maven cache.
 
 Without the native script, `mvn test` uses one shared PostgreSQL 18 Testcontainers instance if Docker is available.
 To use another isolated test server, provide `TEST_DATABASE_URL`, `TEST_DATABASE_USERNAME`, and `TEST_DATABASE_PASSWORD`.
@@ -72,20 +82,45 @@ All integration, migration, concurrency, query-count and real HTTP tests run aga
 
 - Controllers adapt HTTP requests; services own application behavior and transactions.
 - AuthService authenticates users and encodes passwords. Registration and login enforce BCrypt's 72-byte UTF-8 limit.
-- PlayerSyncService fetches games before invoking the atomic PlayerGameImportService transaction.
-- Concurrent case variants of one player share an in-flight result. Duplicate waiters have a bounded timeout and never cancel the leader.
-- LichessRequestGate permits one upstream request per process, shares 429 cooldowns, and fails busy requests with 503/Retry-After.
+- SyncJobService persists queue state, owns admission and worker fencing, and commits games and job success in one transaction.
+- SyncJobWorker fetches games outside database transactions. A separate PlayerGameImportService owns atomic imports.
+- PostgreSQL coordinates dispatch and 429 cooldowns across instances sharing this database; only one job runs at a time.
+- LichessRequestGate provides additional process-local admission and short 429 retries.
 - Game/player responses are DTOs built in service transactions. Open Session in View is disabled.
 - One game record represents one player's perspective; `(player_id, lichess_game_id)` is unique.
 - Database lock buckets keyed by canonical username coordinate player/game writers across instances.
 - Player lookup uses the unique canonical username index; player list counts are aggregated in SQL.
 - Statistics use result-count and top-five-opening projections in one repeatable-read snapshot, without loading Game entities.
-- Imports query existing game IDs once per batch and deduplicate IDs within that batch.
+- Imports query existing games once per batch, deduplicate IDs, and backfill sources for previously imported games.
+- GameSourceStore stores immutable source versions shared by both player perspectives. Source inserts are idempotent and consistently ordered.
+- PersonalGameService checks the linked player before returning personal games or replay positions.
 - List sorting is validated and includes a stable primary-key tie break.
 - API errors retain their HTTP status; servlet ERROR dispatch does not turn 403 into 401.
 - LogService honors `logging.file.name` and reads at most 256 KiB / 200 lines. Protected log responses are not cached.
 
 ## Synchronization settings
+
+`POST /api/players/{username}/sync` now returns **202 Accepted**, a job DTO and a `Location` header.
+It queues work for the authenticated user's linked profile. It no longer waits for the upstream response.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/me/lichess-profile` | Read my linked profile; 404 if absent |
+| `PUT /api/me/lichess-profile` | Link `{ "username": "my-account" }`; 409 during an active sync |
+| `POST /api/me/sync-jobs` | Queue synchronization; repeated requests return the active job |
+| `GET /api/me/sync-jobs` | My latest 20 jobs |
+| `GET /api/me/sync-jobs/{id}` | My job status; another account receives 404 |
+| `DELETE /api/me/sync-jobs/{id}` | Cancel my queued/running job; terminal states stay unchanged |
+| `GET /api/me/games` | Paginated games of my linked player |
+| `GET /api/me/games/{id}/positions?fromPly=0&limit=100` | My game's replay; at most 200 positions per page |
+
+Job states are `PENDING`, `RUNNING`, `RETRY_WAIT`, `SUCCEEDED`, `FAILED`, and `CANCELLED`.
+The database permits one active job per account. Dispatch uses short transactions and `FOR UPDATE SKIP LOCKED`.
+Each attempt receives a fresh lease token: a cancelled or superseded worker cannot commit its result.
+The worker enforces a 90-second execution limit; abandoned leases can be reclaimed after 120 seconds, with at most three attempts.
+Rate-limit retry dates and the shared outbound cooldown survive application restarts. Invalid data fails without automatic retries.
+Cancellation prevents a future import commit; an import that already committed remains successful.
+Normal application shutdown interrupts the worker; an uncompleted lease is recovered on restart.
 
 Lichess NDJSON is parsed incrementally into typed records. Required fields, JSON scalar types,
 known statuses, and status/winner consistency are validated before any import transaction starts.
@@ -98,19 +133,36 @@ an individual blocked read is bounded separately by the configured socket read t
 - `lichess.connect-timeout=5s`, `lichess.read-timeout=30s`.
 - `lichess.user-agent=lichess-stats-backend`.
 - `lichess.sync.max-retries=1`: 0–3 automatic retries after 429.
-- `lichess.sync.max-retry-delay=2s`: longer delays return 503/Retry-After immediately.
-- `lichess.sync.join-timeout=90s`: duplicate-request wait limit.
+- `lichess.sync.max-retry-delay=2s`: longer delays are persisted as `RETRY_WAIT`.
+- `lichess.sync.worker-enabled=true`: disable only when intentionally running an API instance without a worker.
 
 Retry-After accepts seconds and HTTP dates; absent/invalid values use one minute.
-Current admission/coalescing is process-local: use a single sync instance per shared outbound identity until a shared coordinator is added.
+Instances sharing an outbound identity must use the same queue database for shared admission and cooldowns.
 The current recent-game import is not a complete-history synchronization.
+
+## Training foundation
+
+Imports request SAN moves and PGN and preserve the initial FEN, variant, result, participants, and the linked player's color.
+Standard chess is replayed with chesslib 1.3.7; every decoded move must occur in the position's legal-move list.
+Castling, promotion and en passant are covered by regression tests. Checkmate/stalemate statuses are checked against the final board.
+Replay returns FEN positions with ply numbers and preceding UCI moves; ply zero is the initial position.
+Other variants are archived and explicitly rejected by the replay API with 409.
+Legacy/manual games without a source return 404 for replay; synchronize again to backfill games within the recent-game limit.
+
+Stockfish execution, mistake detection, training attempts and cloud explanations are subsequent features.
+This foundation performs no paid AI calls. The next analysis module should consume immutable source versions,
+persist engine version/settings and results, and use player color when measuring move quality.
+Exercise selection should use engine-verified loss of evaluation; the language model should explain those verified facts.
+The agreed 5 EUR monthly explanation cap must be enforced transactionally before introducing paid calls.
 
 ## Database migrations and time
 
 Applied V1–V4 migrations are unchanged. Add a new Flyway version for schema changes.
 V1 creates the schema, V2 scopes game uniqueness to a player, V3 introduces canonical usernames and write locks,
 and V4 converts legacy timestamps to `TIMESTAMP(6) WITH TIME ZONE`.
+V5 adds versioned game sources; V6 adds personal profiles and registration admission; V7 adds the durable synchronization queue.
 Existing case-colliding player names must be resolved before V3.
+The old in-memory H2 database is not copied automatically: a still-running legacy instance must export any needed data before shutdown.
 
 Player audit times, game dates and HTTP DTOs use Instant. JSON timestamps use UTC with Z;
 manual game requests require an explicit UTC offset. Application writes use microsecond precision.
@@ -128,4 +180,4 @@ DST overlaps without a verified offset and nonexistent spring-forward times stop
 
 Spring Boot 3.5.16 is the final OSS patch of that generation; plan a tested migration to a maintained generation.
 Browser logout currently removes the local JWT; server-side token revocation is not implemented.
-The project review and database switch were validated with 84 tests, executable JAR packaging, and PostgreSQL 18.
+The review and training foundation are verified with PostgreSQL integration, migration, ownership, replay, and queue-concurrency tests.

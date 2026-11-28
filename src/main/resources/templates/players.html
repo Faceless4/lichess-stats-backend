@@ -24,6 +24,11 @@
         <p class="form-text">Enter your account for personal training. Account ownership is not yet verified through Lichess.</p>
         <button type="submit" class="btn btn-primary">Link profile</button>
     </form>
+    <section class="mb-4" aria-labelledby="sync-jobs-title">
+        <h2 id="sync-jobs-title" class="h5">My synchronizations</h2>
+        <p>Jobs continue on the server. You can return to this page to check their status.</p>
+        <ul id="sync-jobs" aria-live="polite"></ul>
+    </section>
     <form action="/api/players" method="post" data-player-form class="mb-4">
 
         <div class="mb-3">

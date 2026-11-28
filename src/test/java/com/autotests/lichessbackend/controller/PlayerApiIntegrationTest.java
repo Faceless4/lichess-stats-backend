@@ -99,8 +99,22 @@ class PlayerApiIntegrationTest extends com.autotests.lichessbackend.support.Post
                 .andExpect(status().isOk());
         when(client.fetchGamesByUsername("sync-ui-player", 30)).thenReturn(List.of(
                 new LichessGameDto("sync-ui-game", "opponent", GameResult.WIN, null, "blitz", true, null)));
-        mvc.perform(post("/api/players/sync-ui-player/sync").header("Authorization", token))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.importedGames").value(1));
+        var queued = mvc.perform(post("/api/players/sync-ui-player/sync").header("Authorization", token))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(header().exists("Location")).andReturn();
+        String location = queued.getResponse().getHeader("Location");
+        verifyNoInteractions(client);
+        try (var worker = new WorkerForTest(jobs, client, requestGate)) {
+            worker.instance.tick();
+            var deadline = java.time.Instant.now().plusSeconds(5);
+            while (java.time.Instant.now().isBefore(deadline)) {
+                var result = mvc.perform(get(location).header("Authorization", token)).andReturn();
+                if (json.readTree(result.getResponse().getContentAsString()).path("status").asText().equals("SUCCEEDED")) break;
+                Thread.sleep(20);
+            }
+        }
+        mvc.perform(get(location).header("Authorization", token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED")).andExpect(jsonPath("$.importedGames").value(1));
         verify(client).fetchGamesByUsername("sync-ui-player", 30);
     }
 
@@ -239,6 +253,17 @@ class PlayerApiIntegrationTest extends com.autotests.lichessbackend.support.Post
     }
 
     @Autowired com.autotests.lichessbackend.repository.GameRepository games;
+    @Autowired com.autotests.lichessbackend.sync.SyncJobService jobs;
+    @Autowired com.autotests.lichessbackend.service.LichessRequestGate requestGate;
+
+    private static class WorkerForTest implements AutoCloseable {
+        final com.autotests.lichessbackend.sync.SyncJobWorker instance;
+        WorkerForTest(com.autotests.lichessbackend.sync.SyncJobService jobs, LichessClient client,
+                      com.autotests.lichessbackend.service.LichessRequestGate gate) {
+            instance = new com.autotests.lichessbackend.sync.SyncJobWorker(jobs, client, gate, 30);
+        }
+        public void close() { instance.stop(); }
+    }
 
     @Test
     void instantContractAcceptsOffsetsAndRejectsZoneFreeDates() throws Exception {

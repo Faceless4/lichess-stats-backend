@@ -3,14 +3,13 @@ package com.autotests.lichessbackend.controller;
 import com.autotests.lichessbackend.dto.AddPlayerDto;
 import com.autotests.lichessbackend.dto.PlayerResponseDto;
 import com.autotests.lichessbackend.dto.PlayerStatsDto;
-import com.autotests.lichessbackend.dto.SyncResponseDto;
 import com.autotests.lichessbackend.service.PlayerService;
-import com.autotests.lichessbackend.service.PlayerSyncService;
 import com.autotests.lichessbackend.service.StatsService;
-import com.autotests.lichessbackend.service.UserProfileService;
+import com.autotests.lichessbackend.sync.SyncJob;
+import com.autotests.lichessbackend.sync.SyncJobService;
 import com.autotests.lichessbackend.entity.User;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import com.autotests.lichessbackend.util.PlayerUsername;
@@ -25,26 +24,21 @@ import org.springframework.web.bind.annotation.*;
 public class PlayerController {
 
     private final PlayerService playerService;
-    private final PlayerSyncService playerSyncService;
+    private final SyncJobService jobs;
     private final StatsService statsService;
-    private final UserProfileService profiles;
 
-    public PlayerController(PlayerService playerService, StatsService statsService, PlayerSyncService playerSyncService,
-                            UserProfileService profiles) {
+    public PlayerController(PlayerService playerService, StatsService statsService, SyncJobService jobs) {
         this.playerService = playerService;
-        this.playerSyncService = playerSyncService;
+        this.jobs = jobs;
         this.statsService = statsService;
-        this.profiles = profiles;
     }
 
     @PostMapping("/{username}/sync")
-    public SyncResponseDto sync(@AuthenticationPrincipal User user,
+    public ResponseEntity<SyncJob> sync(@AuthenticationPrincipal User user,
             @PathVariable @Pattern(regexp = PlayerUsername.PATTERN) String username) {
-        if (!profiles.get(user.getId()).username().equalsIgnoreCase(username)) {
-            throw new AccessDeniedException("Synchronization is restricted to your linked profile");
-        }
         log.info("REST sync request for player: {}", username);
-        return playerSyncService.syncPlayerGames(username);
+        var job = jobs.enqueue(user.getId(), username);
+        return ResponseEntity.accepted().location(java.net.URI.create("/api/me/sync-jobs/" + job.id())).body(job);
     }
 
     @GetMapping("/{username}")

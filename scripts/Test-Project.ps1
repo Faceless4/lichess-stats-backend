@@ -1,4 +1,4 @@
-param([switch]$Package, [switch]$Clean, [string]$Test)
+param([switch]$Package, [switch]$Clean, [switch]$Offline, [string]$Test)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Start-LocalDatabase.ps1')
 $localTestName = 'lichess_test_' + [guid]::NewGuid().ToString('N')
@@ -13,7 +13,8 @@ try {
     $env:TEST_DATABASE_URL = "jdbc:postgresql://127.0.0.1:$Port/$localTestName"
     $env:TEST_DATABASE_USERNAME = 'lichess'
     $env:TEST_DATABASE_PASSWORD = $env:DB_PASSWORD
-    $localMavenArguments = @('--batch-mode', '-o')
+    $localMavenArguments = @('--batch-mode')
+    if ($Offline) { $localMavenArguments += '-o' }
     if ($Clean) { $localMavenArguments += 'clean' }
     $localMavenArguments += $(if ($Package) { 'verify' } else { 'test' })
     if ($Test) { $localMavenArguments += "-Dtest=$Test" }

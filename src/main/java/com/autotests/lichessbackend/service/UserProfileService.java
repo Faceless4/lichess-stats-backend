@@ -2,6 +2,7 @@ package com.autotests.lichessbackend.service;
 
 import com.autotests.lichessbackend.entity.Player;
 import com.autotests.lichessbackend.exception.NotFoundException;
+import com.autotests.lichessbackend.exception.ConflictException;
 import com.autotests.lichessbackend.repository.PlayerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,6 +35,11 @@ public class UserProfileService {
     @Transactional
     public Profile link(long userId, String username) {
         lockUser(userId);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM sync_jobs WHERE owner_id = ? AND status IN ('PENDING','RUNNING','RETRY_WAIT'))
+                """, Boolean.class, userId))) {
+            throw new ConflictException("Finish or cancel the current synchronization before changing your profile");
+        }
         writeLock.acquire(username);
         Player player = players.findByUsernameIgnoreCase(username).orElseGet(() -> {
             var created = new Player();

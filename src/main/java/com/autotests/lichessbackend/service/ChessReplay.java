@@ -30,10 +30,10 @@ public class ChessReplay {
         String uci = "";
         if (replayable) {
             try {
+                int expectedMoves = san.isEmpty() ? 0 : san.split(" ").length;
+                if (expectedMoves > MAX_PLIES) throw new IllegalArgumentException("Game contains too many moves");
                 var moves = new MoveList(initial);
                 moves.loadFromSan(san);
-                if (moves.size() > MAX_PLIES) throw new IllegalArgumentException("Game contains too many moves");
-                int expectedMoves = san.isEmpty() ? 0 : san.split(" ").length;
                 if (moves.size() != expectedMoves) throw new IllegalArgumentException("Incomplete move sequence");
                 var board = new Board();
                 board.loadFromFen(initial);

@@ -42,7 +42,69 @@ async function loadProfile() {
     refreshSyncButtons();
 }
 
-loadProfile();
+let jobsTimer;
+const activeStates = new Set(['PENDING', 'RUNNING', 'RETRY_WAIT']);
+
+function renderJobs(jobs) {
+    const list = document.getElementById('sync-jobs');
+    list.replaceChildren();
+    for (const job of jobs) {
+        const item = document.createElement('li');
+        item.append(document.createTextNode(`${job.username}: ${job.status} (attempt ${job.attempts}/3)`));
+        if (job.status === 'SUCCEEDED') {
+            item.append(document.createTextNode(` — imported ${job.importedGames}, stored ${job.totalStoredGames}`));
+        }
+        if (job.lastError) item.append(document.createTextNode(` — ${job.lastError}`));
+        if (job.status === 'RETRY_WAIT') {
+            item.append(document.createTextNode(` — retry ${localDateTime.format(new Date(job.nextAttemptAt))}`));
+        }
+        if (activeStates.has(job.status)) {
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.className = 'btn btn-sm btn-outline-secondary ms-2';
+            cancel.textContent = 'Cancel';
+            cancel.addEventListener('click', async () => {
+                cancel.disabled = true;
+                try {
+                    const response = await fetch('/api/me/sync-jobs/' + encodeURIComponent(job.id), {
+                        method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('token') }
+                    });
+                    if (!response.ok) throw new Error('Cancel request failed');
+                    await loadJobs();
+                } catch {
+                    message.textContent = 'Cannot cancel the job. Please try again.';
+                    cancel.disabled = false;
+                }
+            });
+            item.append(cancel);
+        }
+        list.append(item);
+    }
+}
+
+async function loadJobs() {
+    clearTimeout(jobsTimer);
+    if (!localStorage.getItem('token')) return;
+    try {
+        const response = await fetch('/api/me/sync-jobs', {
+            headers: { Authorization: 'Bearer ' + localStorage.getItem('token') }
+        });
+        if (response.status === 401) {
+            localStorage.removeItem('token');
+            showSignInRequired();
+            return;
+        }
+        if (!response.ok) throw new Error('Cannot load jobs');
+        const jobs = await response.json();
+        renderJobs(jobs);
+        if (jobs.some(job => activeStates.has(job.status))) jobsTimer = setTimeout(loadJobs, 2000);
+    } catch {
+        message.textContent = 'Cannot load synchronization status. Retrying…';
+        jobsTimer = setTimeout(loadJobs, 5000);
+    }
+}
+
+loadProfile().then(loadJobs);
 
 function showSignInRequired() {
     authMessage.hidden = false;
@@ -87,7 +149,12 @@ for (const form of forms) {
                     : error.message || 'The request failed. Please try again.';
                 return;
             }
-            window.location.reload();
+            if (form.hasAttribute('data-sync-form')) {
+                message.textContent = 'Synchronization queued. Its status is shown below.';
+                await loadJobs();
+            } else {
+                window.location.reload();
+            }
         } catch {
             message.textContent = 'Cannot connect to the server. Please try again.';
         } finally {

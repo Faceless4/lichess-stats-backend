@@ -6,8 +6,22 @@ PostgreSQL 18 is used for local development, integration tests, and production. 
 
 ## Local Windows development
 
-Use PowerShell 7 and install PostgreSQL binaries and Java 25; Maven 3.9+ or the Maven wrapper is required.
+Install PostgreSQL binaries and Java 25; Maven 3.9+ or the Maven wrapper is required for terminal builds.
+Use PowerShell 7 when running the optional setup and test scripts from a terminal.
 The scripts discover PostgreSQL under `C:/Program Files/PostgreSQL`; alternatively set `POSTGRES_BIN` to its `bin` directory.
+
+In IntelliJ IDEA, open `LichessBackendApplication` and click **Run** next to `main`.
+Use Java 25 and the project root as the run configuration's **Working directory** (the IDEA default).
+With the default `dev` profile, the application prepares PostgreSQL automatically and loads saved local
+database credentials, the JWT key and the installed Stockfish path. No terminal command or manually copied secrets are needed.
+Automatic database preparation uses Windows' built-in PowerShell and does not require a separate PowerShell 7 installation.
+PostgreSQL remains running after the application stops so that restarts are quick and saved data is preserved.
+Startup details are written to `.local/postgres/bootstrap.log`.
+For an external database, supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` and `JWT_SECRET`.
+Set `local.development.enabled=false` to disable all automatic local preparation.
+The initializer is inactive in `prod` and `test` and is not invoked by Spring context tests.
+
+The terminal launcher remains available:
 
 ```powershell
 ./scripts/Start-Application.ps1
@@ -28,7 +42,7 @@ Install the pinned local chess engine once:
 
 The installer downloads the official Stockfish 19 Windows universal build, verifies its pinned SHA-256,
 and keeps the archive, GPL license and executable under ignored `.local/stockfish`.
-`Start-Application.ps1` loads its path automatically. For a different installation or Linux, set `STOCKFISH_PATH`.
+Both the main class and `Start-Application.ps1` load its path automatically. For a different installation or Linux, set `STOCKFISH_PATH`.
 The engine uses one CPU thread, 128 MiB hash and one second per search by default.
 
 To load database environment variables in an existing PowerShell session:

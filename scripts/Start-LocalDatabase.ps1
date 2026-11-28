@@ -8,17 +8,24 @@ if (-not $PostgresBin) {
         Where-Object Name -Match '^\d+$' | Sort-Object { [int]$_.Name } -Descending | Select-Object -First 1
     if ($localInstalled) { $PostgresBin = Join-Path $localInstalled.FullName 'bin' }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $PostgresBin 'pg_ctl.exe'))) {
+if (-not $PostgresBin -or -not (Test-Path -LiteralPath (Join-Path $PostgresBin 'pg_ctl.exe'))) {
     throw 'PostgreSQL binaries are required. Set POSTGRES_BIN to their bin directory.'
 }
 $null = New-Item -ItemType Directory -Path $localState -Force
 $localSettingsFile = Join-Path $localState 'settings.json'
 if (-not (Test-Path -LiteralPath $localSettingsFile)) {
-    $localSettings = @{
-        port = $Port
-        password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-        jwtSecret = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-    }
+    $localRandom = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $localPasswordBytes = New-Object byte[] 32
+        $localJwtBytes = New-Object byte[] 48
+        $localRandom.GetBytes($localPasswordBytes)
+        $localRandom.GetBytes($localJwtBytes)
+        $localSettings = @{
+            port = $Port
+            password = [Convert]::ToBase64String($localPasswordBytes)
+            jwtSecret = [Convert]::ToBase64String($localJwtBytes)
+        }
+    } finally { $localRandom.Dispose() }
     $localSettings | ConvertTo-Json | Set-Content -LiteralPath $localSettingsFile
 }
 $localSettings = Get-Content -LiteralPath $localSettingsFile -Raw | ConvertFrom-Json

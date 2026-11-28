@@ -5,7 +5,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 @org.springframework.test.context.ActiveProfiles("test")
 @SpringBootTest
-class LichessBackendApplicationTests {
+class LichessBackendApplicationTests extends com.autotests.lichessbackend.support.PostgresIntegrationSupport {
 
     @Test
     void contextLoads() {

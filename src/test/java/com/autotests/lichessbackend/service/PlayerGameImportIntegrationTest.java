@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @ActiveProfiles("test")
-class PlayerGameImportIntegrationTest {
+class PlayerGameImportIntegrationTest extends com.autotests.lichessbackend.support.PostgresIntegrationSupport {
     @Autowired PlayerGameImportService importer;
     @Autowired GameRepository games;
     @Autowired PlayerRepository players;

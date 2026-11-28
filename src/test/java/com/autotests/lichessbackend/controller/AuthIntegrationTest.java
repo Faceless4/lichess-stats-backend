@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AuthIntegrationTest {
+class AuthIntegrationTest extends com.autotests.lichessbackend.support.PostgresIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
 

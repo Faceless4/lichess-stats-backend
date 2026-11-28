@@ -15,22 +15,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UtcTimestampMigrationTest {
-    protected record Database(String url, String username, String password, String schema) {
-        Connection connect() throws SQLException {
-            var connection = DriverManager.getConnection(url, username, password);
-            connection.setSchema(schema);
-            return connection;
-        }
-    }
-
-    protected Database database() {
-        String schema = "utc_" + UUID.randomUUID().toString().replace("-", "");
-        String externalUrl = System.getenv("UTC_MIGRATION_TEST_URL");
-        if (externalUrl != null && !externalUrl.isBlank()) {
-            return new Database(externalUrl, System.getenv("SPRING_DATASOURCE_USERNAME"),
-                    System.getenv("SPRING_DATASOURCE_PASSWORD"), schema);
-        }
-        return new Database("jdbc:h2:mem:" + schema + ";DB_CLOSE_DELAY=-1", "sa", "", schema);
+    protected com.autotests.lichessbackend.support.PostgresTestDatabase.Database database() {
+        return com.autotests.lichessbackend.support.PostgresTestDatabase.isolatedSchema();
     }
 
     @Test
@@ -152,14 +138,14 @@ class UtcTimestampMigrationTest {
         }
     }
 
-    private Database legacyDatabase() {
+    private com.autotests.lichessbackend.support.PostgresTestDatabase.Database legacyDatabase() {
         var db = database();
         Flyway.configure().dataSource(db.url(), db.username(), db.password())
                 .schemas(db.schema()).defaultSchema(db.schema()).target("3").load().migrate();
         return db;
     }
 
-    private Flyway flyway(Database db, Map<String, String> placeholders) {
+    private Flyway flyway(com.autotests.lichessbackend.support.PostgresTestDatabase.Database db, Map<String, String> placeholders) {
         return Flyway.configure().dataSource(db.url(), db.username(), db.password())
                 .schemas(db.schema()).defaultSchema(db.schema()).placeholders(placeholders).load();
     }

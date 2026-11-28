@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-class WebRuntimeIntegrationTest {
+class WebRuntimeIntegrationTest extends com.autotests.lichessbackend.support.PostgresIntegrationSupport {
     @Autowired TestRestTemplate http;
 
     @Test

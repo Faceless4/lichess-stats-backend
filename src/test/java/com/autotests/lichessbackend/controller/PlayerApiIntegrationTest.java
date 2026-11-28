@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class PlayerApiIntegrationTest {
+class PlayerApiIntegrationTest extends com.autotests.lichessbackend.support.PostgresIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired PlayerRepository players;

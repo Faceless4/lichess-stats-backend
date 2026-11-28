@@ -1,24 +1,25 @@
 package com.autotests.lichessbackend.service;
 
 import com.autotests.lichessbackend.dto.PlayerStatsDto;
-import com.autotests.lichessbackend.entity.Game;
-import com.autotests.lichessbackend.entity.Player;
 import com.autotests.lichessbackend.repository.GameRepository;
+import com.autotests.lichessbackend.repository.projection.GameResultCount;
 import com.autotests.lichessbackend.util.GameResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
-
-import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class StatsService {
+    // Matches Java String.isBlank, including tabs and Unicode whitespace, on H2 and PostgreSQL.
+    private static final String BLANK_OPENING_PATTERN = "^[" + "\t-\r"
+            + "\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000" + "]*$";
+    private static final PageRequest TOP_FIVE = PageRequest.of(0, 5);
 
     private final PlayerService playerService;
     private final GameRepository gameRepository;
@@ -28,52 +29,19 @@ public class StatsService {
         this.gameRepository = gameRepository;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PlayerStatsDto getStats(String username) {
-        log.info("Calculating stats for player: {}", username);
-        Player player = playerService.getPlayerEntity(username);
-        List<Game> games = gameRepository.findAllByPlayer(player);
-        log.debug("Found {} games for player: {}", games.size(), username);
-        Map<GameResult, Long> results = games.stream().collect(Collectors.groupingBy(
-                Game::getResult, () -> new java.util.EnumMap<>(GameResult.class), Collectors.counting()));
-        long wins = results.getOrDefault(GameResult.WIN, 0L);
-        long losses = results.getOrDefault(GameResult.LOSS, 0L);
-        long draws = results.getOrDefault(GameResult.DRAW, 0L);
-
-        Map<String, Long> openings = games.stream()
-                .collect(Collectors.groupingBy(
-                        game -> game.getOpeningName() == null || game.getOpeningName().isBlank()
-                                ? "Unknown opening"
-                                : game.getOpeningName(),
-                        Collectors.counting()
-                ))
-                .entrySet()
-                .stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder())
-                        .thenComparing(Map.Entry.comparingByKey()))
-                .limit(5)
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (a, b) -> a,
-                        LinkedHashMap::new
-                ));
-
-        log.debug(
-                "Stats calculated for player {}: total={}, wins={}, losses={}, draws={}",
-                username,
-                games.size(),
-                wins,
-                losses,
-                draws
-        );
-        return new PlayerStatsDto(
-                player.getUsername(),
-                games.size(),
-                wins,
-                losses,
-                draws,
-                openings
-        );
+        var player = playerService.getPlayerEntity(username);
+        var resultCounts = gameRepository.countResults(player);
+        var results = new EnumMap<GameResult, Long>(GameResult.class);
+        resultCounts.forEach(count -> results.put(count.result(), count.total()));
+        long total = resultCounts.stream().mapToLong(GameResultCount::total).sum();
+        var openings = new LinkedHashMap<String, Long>();
+        gameRepository.findTopOpenings(player.getId(), BLANK_OPENING_PATTERN, TOP_FIVE)
+                .forEach(opening -> openings.put(opening.getName(), opening.getTotal()));
+        log.debug("Calculated statistics for player {}: {} games", username, total);
+        return new PlayerStatsDto(player.getUsername(), total,
+                results.getOrDefault(GameResult.WIN, 0L), results.getOrDefault(GameResult.LOSS, 0L),
+                results.getOrDefault(GameResult.DRAW, 0L), openings);
     }
 }

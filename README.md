@@ -17,6 +17,8 @@ The project uses Spring Boot 3.5.16. Mockito is attached explicitly as a test JV
 - GameResult is a string-backed enum: WIN, LOSS, DRAW.
 - A stored game represents one player's perspective. The pair (player_id, lichess_game_id) is unique, so both players can store the same Lichess game with their own results.
 - Game and player HTTP responses are DTOs. Games expose playerId instead of a nested player; players expose storedGames and timestamps instead of nested games.
+- Statistics use database result-count and top-five-opening projections in a repeatable-read snapshot; Game entities are not loaded. Null and Java-blank opening names share one group before the database applies the top-five limit.
+- Imports fetch stored game IDs once per batch and deduplicate repeated IDs within the batch. Player lookups query the unique canonical username index.
 - DTOs are materialized in service transactions; Open Session in View is disabled. Player list counts are aggregated in the database.
 - The public players page reads server-rendered DTOs. Its forms call the authenticated REST API with the browser's JWT; the old MVC POST routes have been removed.
 - List requests validate sortable fields and append the primary key for deterministic pagination. The players page exposes previous/next links.
@@ -99,6 +101,18 @@ The client sends the configurable `lichess.user-agent` header (default `lichess-
 
 Step 1 verification: 76 tests passed in both the H2 and isolated PostgreSQL 18 runs; executable JAR packaging and all 17 packaged-server HTTP smoke checks passed.
 
+## Database read and import behavior
+
+Statistics execute at most three statements: indexed player lookup, result totals, and a database-limited top-five opening query.
+The two aggregates share a repeatable-read snapshot. Opening normalization happens before grouping/limiting, including tabs and Unicode whitespace; ties use the database's name ordering.
+The normalized-opening derived table is supported by both H2 and PostgreSQL and avoids repeating bound expressions in GROUP BY.
+Imports perform one existing-ID lookup for a non-empty batch, then skip both previously stored IDs and repeated IDs in that batch.
+The uniqueness constraint and cross-instance write lock remain in force.
+
+Step 2 verification: 78 tests passed on H2 and isolated PostgreSQL 18, plus JAR packaging and 17 HTTP checks.
+Integration tests cover result totals, top-five tie ordering, blank-name grouping, player isolation, duplicates within one batch,
+zero Game entity loads during statistics, and constant lookup-query counts for batches of 2 versus 300 games.
+
 ## Data integrity
 
 Manual game creation requires ADMIN; regular users import through Lichess.
@@ -151,9 +165,6 @@ Verification completed on Java 25:
 | --- | --- | --- |
 | P1 | Supported dependencies | Plan and test a migration to a maintained Spring Boot generation, including the matching springdoc version. [3.5.16 is the last OSS release of 3.5.x](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/); a patch upgrade does not restore ongoing OSS support. Add dependency and GitHub Actions update checks to CI. |
 | P1 | Multi-instance sync | Process-local admission, coalescing and bounded 429 retries are implemented. Before scaling sync across replicas with one outbound identity, introduce a shared coordinator or a dedicated sync worker; retain the existing transaction boundary. |
-| P2 | Statistics | StatsService loads every Game entity to count results and openings. Replace this with repository aggregate projections and a limited top-openings query so memory use does not grow with a player's history. Verify identical counts and tie ordering on H2 and PostgreSQL. |
-| P2 | Import queries | PlayerGameImportService performs an existence query per game. Fetch existing IDs for the batch in one query and use a set for duplicates within that batch; retain the database uniqueness constraint and write lock. |
-| P2 | Player lookups | PlayerRepository's case-insensitive username lookup applies a case-folding expression to username. Query the already unique, indexed canonicalUsername column using PlayerUsername.canonical to make the existing canonical index useful for reads. |
 | P2 | Time model | Establish one UTC policy for all persisted timestamps; prefer Instant with an explicit schema/data migration. Do not reinterpret historical local timestamps without knowing their source time zone. |
 | P2 | Feature boundaries | Keep a modular monolith, with packages for auth, players/games, Lichess integration, and observability. Keep transport DTOs and upstream mapping at their respective boundaries; move demo security endpoints into a dev-only module or profile. |
 | P2 | Authentication lifecycle | If persistent browser sessions and server-side logout become requirements, introduce short-lived access tokens and revocable refresh sessions. Evaluate an HttpOnly-cookie/BFF flow together with CSRF protection; the current explicit Bearer-token model has no server-side token revocation. |

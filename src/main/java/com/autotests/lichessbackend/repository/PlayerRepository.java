@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
+import com.autotests.lichessbackend.util.PlayerUsername;
 
 public interface PlayerRepository extends JpaRepository<Player, Long> {
     @Query(value = """
@@ -19,5 +20,9 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
             """, countQuery = "select count(p) from Player p")
     Page<PlayerResponseDto> findResponses(Pageable pageable);
 
-    Optional<Player> findByUsernameIgnoreCase(String username);
+    Optional<Player> findByCanonicalUsername(String canonicalUsername);
+
+    default Optional<Player> findByUsernameIgnoreCase(String username) {
+        return findByCanonicalUsername(PlayerUsername.canonical(username));
+    }
 }

@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
+import java.util.HashSet;
 
 @Service
 @Slf4j
@@ -33,9 +34,12 @@ public class PlayerGameImportService {
                     return playerRepository.save(newPlayer);
                 });
         log.debug("Fetched {} games from Lichess for player: {}", fetchedGames.size(), username);
+        var ids = fetchedGames.stream().map(LichessGameDto::getGameId).distinct().toList();
+        var existingIds = ids.isEmpty() ? new HashSet<String>()
+                : new HashSet<>(gameRepository.findExistingIds(player, ids));
         int importedCount = 0;
         for (LichessGameDto dto : fetchedGames) {
-            if (gameRepository.existsByPlayerAndLichessGameId(player, dto.getGameId())) {
+            if (!existingIds.add(dto.getGameId())) {
                 log.trace("Game already exists, skipping: {}", dto.getGameId());
                 continue;
             }

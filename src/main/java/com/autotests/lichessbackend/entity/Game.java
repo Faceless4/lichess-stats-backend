@@ -32,6 +32,11 @@ public class Game {
     private String speed;
     private Boolean rated;
     private Instant playedAt;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_id")
+    private GameSource source;
+    @Enumerated(EnumType.STRING)
+    private com.autotests.lichessbackend.util.PlayerColor playerColor;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "player_id", nullable = false)

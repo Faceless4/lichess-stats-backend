@@ -19,6 +19,7 @@ public interface GameRepository extends JpaRepository<Game, Long> {
     boolean existsByLichessGameId(String lichessGameId);
     List<Game> findAllByPlayer(Player player);
     long countByPlayer(Player player);
+    List<Game> findByPlayerAndLichessGameIdIn(Player player, Collection<String> ids);
 
     @Query("select g.lichessGameId from Game g where g.player = :player and g.lichessGameId in :ids")
     Set<String> findExistingIds(@Param("player") Player player, @Param("ids") Collection<String> ids);

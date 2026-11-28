@@ -27,12 +27,13 @@ class LichessClientTest {
     void setup() {
         var builder = RestClient.builder().baseUrl("https://lichess.org");
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new LichessClient(builder.build(), json, Clock.systemUTC());
+        client = new LichessClient(builder.build(), json, Clock.systemUTC(), new ChessReplay());
     }
 
     private ObjectNode game(String id, String status) {
         var game = json.createObjectNode().put("id", id).put("status", status).put("rated", true)
-                .put("variant", "standard").put("speed", "blitz").put("createdAt", 1704067200000L);
+                .put("variant", "standard").put("speed", "blitz").put("createdAt", 1704067200000L)
+                .put("moves", "mate".equals(status) ? "e4 f6 Nc3 g5 Qh5#" : "e4 e5 Nf3");
         game.putObject("players").putObject("white").putObject("user").put("name", "alice");
         ((ObjectNode) game.get("players")).putObject("black").putObject("user").put("name", "bob");
         return game;

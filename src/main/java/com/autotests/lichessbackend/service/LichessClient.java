@@ -28,8 +28,9 @@ public class LichessClient {
     private final RestClient restClient;
     private final ObjectMapper payloadMapper;
     private final Clock clock;
+    private final ChessReplay replay;
 
-    public LichessClient(RestClient lichessRestClient, ObjectMapper objectMapper, Clock clock) {
+    public LichessClient(RestClient lichessRestClient, ObjectMapper objectMapper, Clock clock, ChessReplay replay) {
         this.restClient = lichessRestClient;
         this.payloadMapper = objectMapper.copy().enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
                 .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -44,13 +45,14 @@ public class LichessClient {
                 .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                 .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail);
         this.clock = clock;
+        this.replay = replay;
     }
 
     public List<LichessGameDto> fetchGamesByUsername(String username, int max) {
         if (max < 1 || max > 500) throw new IllegalArgumentException("Import limit must be between 1 and 500 games");
         try {
             return restClient.get().uri(builder -> builder.path("/api/games/user/{username}")
-                            .queryParam("max", max).queryParam("opening", true).queryParam("moves", false)
+                            .queryParam("max", max).queryParam("opening", true).queryParam("moves", true).queryParam("pgnInJson", true)
                             .queryParam("clocks", false).queryParam("evals", false).queryParam("accuracy", false).build(username))
                     .exchange((request, response) -> {
                         int status = response.getStatusCode().value();
@@ -91,6 +93,7 @@ public class LichessClient {
                 : (white == (game.winner() == LichessGamePayload.Color.WHITE) ? GameResult.WIN : GameResult.LOSS);
         return new LichessGameDto(game.id(), opponent.displayName(), result,
                 game.opening() == null ? "Unknown opening" : game.opening().name(), game.speed(), game.rated(),
-                Instant.ofEpochMilli(game.createdAt()));
+                Instant.ofEpochMilli(game.createdAt()), replay.source(game),
+                white ? com.autotests.lichessbackend.util.PlayerColor.WHITE : com.autotests.lichessbackend.util.PlayerColor.BLACK);
     }
 }

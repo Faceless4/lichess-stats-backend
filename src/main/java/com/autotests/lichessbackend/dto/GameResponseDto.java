@@ -6,10 +6,11 @@ import java.time.Instant;
 
 public record GameResponseDto(Long id, String lichessGameId, String opponentUsername,
                               GameResult result, String openingName, String speed,
-                              Boolean rated, Instant playedAt, Long playerId) {
+                              Boolean rated, Instant playedAt, Long playerId,
+                              com.autotests.lichessbackend.util.PlayerColor playerColor, boolean sourceAvailable) {
     public static GameResponseDto from(Game game) {
         return new GameResponseDto(game.getId(), game.getLichessGameId(), game.getOpponentUsername(),
                 game.getResult(), game.getOpeningName(), game.getSpeed(), game.getRated(),
-                game.getPlayedAt(), game.getPlayer().getId());
+                game.getPlayedAt(), game.getPlayer().getId(), game.getPlayerColor(), game.getSource() != null);
     }
 }

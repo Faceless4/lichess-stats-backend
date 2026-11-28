@@ -20,6 +20,7 @@ public class PlayerGameImportService {
     private final PlayerRepository playerRepository;
     private final GameRepository gameRepository;
     private final PlayerWriteLock writeLock;
+    private final GameSourceStore sourceStore;
 
     @Transactional
     public SyncResponseDto storeGames(String username, List<LichessGameDto> fetchedGames) {
@@ -35,16 +36,27 @@ public class PlayerGameImportService {
                 });
         log.debug("Fetched {} games from Lichess for player: {}", fetchedGames.size(), username);
         var ids = fetchedGames.stream().map(LichessGameDto::getGameId).distinct().toList();
-        var existingIds = ids.isEmpty() ? new HashSet<String>()
-                : new HashSet<>(gameRepository.findExistingIds(player, ids));
+        var sourceMap = sourceStore.store(fetchedGames);
+        var existingGames = ids.isEmpty() ? new java.util.HashMap<String, Game>()
+                : gameRepository.findByPlayerAndLichessGameIdIn(player, ids).stream().collect(
+                        java.util.stream.Collectors.toMap(Game::getLichessGameId, game -> game));
         int importedCount = 0;
         for (LichessGameDto dto : fetchedGames) {
-            if (!existingIds.add(dto.getGameId())) {
+            var existing = existingGames.get(dto.getGameId());
+            if (existing != null) {
+                if (dto.getSource() != null) {
+                    existing.setSource(sourceMap.get(dto.getSource().key()));
+                    existing.setPlayerColor(dto.getPlayerColor());
+                    existing.setResult(dto.getResult());
+                }
                 log.trace("Game already exists, skipping: {}", dto.getGameId());
                 continue;
             }
             Game game = GameMapper.toEntity(dto, player);
+            if (dto.getSource() != null) game.setSource(sourceMap.get(dto.getSource().key()));
+            game.setPlayerColor(dto.getPlayerColor());
             gameRepository.save(game);
+            existingGames.put(dto.getGameId(), game);
             importedCount++;
             log.trace("Imported game: {}", dto.getGameId());
         }

@@ -20,15 +20,17 @@ public class StockfishEngineFactory {
     private long cachedModified = Long.MIN_VALUE;
     private long cachedSize;
     private String cachedHash;
+    private final EngineAdmission admission;
 
     public StockfishEngineFactory(@Value("${analysis.stockfish.path}") String path,
             @Value("${analysis.stockfish.move-time:1s}") Duration moveTime,
             @Value("${analysis.stockfish.threads:1}") int threads,
             @Value("${analysis.stockfish.hash-mb:128}") int hashMb,
-            @Value("${analysis.stockfish.command-timeout:5s}") Duration commandTimeout) {
+            @Value("${analysis.stockfish.command-timeout:5s}") Duration commandTimeout, EngineAdmission admission) {
         this.executable = Path.of(path).toAbsolutePath().normalize();
         this.limits = new EngineLimits(Math.toIntExact(moveTime.toMillis()), threads, hashMb);
         this.commandTimeout = commandTimeout;
+        this.admission = admission;
         if (commandTimeout.toMillis() < 100 || commandTimeout.toSeconds() > 30) {
             throw new IllegalArgumentException("Invalid UCI command timeout");
         }
@@ -59,6 +61,25 @@ public class StockfishEngineFactory {
 
     public ChessEngine open(String expectedBinaryHash, EngineLimits jobLimits) {
         if (!binaryHash().equals(expectedBinaryHash)) throw new EngineException("Stockfish changed after submission; submit a new analysis");
-        return new StockfishSession(List.of(executable.toString()), jobLimits, commandTimeout);
+        var holder = admission.acquire();
+        try {
+            var session = new StockfishSession(List.of(executable.toString()), jobLimits, commandTimeout);
+            return new ChessEngine() {
+                @Override public String name() { return session.name(); }
+                @Override public EngineEvaluation evaluate(EnginePosition position, String restrictedMove) {
+                    try {
+                        admission.renew(holder);
+                        var result = session.evaluate(position, restrictedMove);
+                        admission.renew(holder);
+                        return result;
+                    } catch (RuntimeException failure) { close(); throw failure; }
+                }
+                @Override public void close() {
+                    boolean interrupted = Thread.interrupted();
+                    try { try { session.close(); } finally { admission.release(holder); } }
+                    finally { if (interrupted) Thread.currentThread().interrupt(); }
+                }
+            };
+        } catch (RuntimeException failure) { admission.release(holder); throw failure; }
     }
 }

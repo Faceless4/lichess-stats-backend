@@ -51,6 +51,8 @@ public class AnalysisWorker {
                         });
                         jobs.complete(claim);
                     }
+                } catch (com.autotests.lichessbackend.analysis.engine.EngineBusyException busy) {
+                    jobs.deferForTraining(claim);
                 } catch (CancellationException cancelled) {
                     log.debug("Analysis job {} stopped", claim.id());
                 } catch (RuntimeException failure) {

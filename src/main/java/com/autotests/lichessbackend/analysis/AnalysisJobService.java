@@ -108,6 +108,13 @@ public class AnalysisJobService {
         return jdbc.query("SELECT * FROM analysis_jobs WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT 20", JOB, ownerId);
     }
 
+    @Transactional(readOnly = true)
+    public MoveAssessment move(long ownerId, UUID id, int ply) {
+        get(ownerId, id);
+        return jdbc.query("SELECT * FROM analysis_moves WHERE job_id = ? AND ply = ?", MOVE, id, ply).stream()
+                .findFirst().orElseThrow(() -> new NotFoundException("Analyzed move not found"));
+    }
+
     @Transactional
     public AnalysisJob cancel(long ownerId, UUID id) {
         get(ownerId, id);
@@ -131,6 +138,9 @@ public class AnalysisJobService {
 
     @Transactional
     public Optional<Claim> claim() {
+        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM stockfish_slots WHERE lease_until > clock_timestamp())", Boolean.class))) {
+            return Optional.empty();
+        }
         if (jdbc.query("SELECT id FROM analysis_dispatch WHERE id = 1 FOR UPDATE SKIP LOCKED", (rs, row) -> rs.getInt(1)).isEmpty()) {
             return Optional.empty();
         }
@@ -221,6 +231,15 @@ public class AnalysisJobService {
     public void fail(Claim claim, String message) {
         if (current(claim, true).isEmpty()) return;
         terminal(claim, "FAILED", message.length() > 255 ? message.substring(0, 255) : message);
+    }
+
+    @Transactional
+    public void deferForTraining(Claim claim) {
+        jdbc.update("""
+                UPDATE analysis_jobs SET status = 'PENDING', attempts = attempts - 1,
+                  lease_token = NULL, lease_until = NULL, attempt_deadline = NULL
+                WHERE id = ? AND lease_token = ? AND status = 'RUNNING'
+                """, claim.id(), claim.token());
     }
 
     @Transactional

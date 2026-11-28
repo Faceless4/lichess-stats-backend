@@ -2,6 +2,7 @@ package com.autotests.lichessbackend.training;
 
 import com.autotests.lichessbackend.analysis.*;
 import com.autotests.lichessbackend.analysis.engine.*;
+import com.autotests.lichessbackend.coach.*;
 import com.autotests.lichessbackend.dto.LichessGameDto;
 import com.autotests.lichessbackend.entity.User;
 import com.autotests.lichessbackend.integration.lichess.LichessGamePayload;
@@ -44,6 +45,8 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     @MockitoBean StockfishEngineFactory engines;
+    @MockitoBean CoachGateway gateway;
+    @Autowired CoachService coach;
     record Fixture(long owner, UUID analysis) {}
 
     @BeforeEach
@@ -88,11 +91,111 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
 
     @AfterEach
     void release() {
+        jdbc.update("""
+                UPDATE coach_explanations SET status = 'FAILED', token = NULL, lease_until = NULL
+                WHERE owner_id IN (SELECT id FROM _user WHERE username LIKE 'training-test-%') AND status IN ('PENDING','RUNNING')
+                """);
+        jdbc.update("DELETE FROM coach_daily_usage");
         jdbc.update("UPDATE stockfish_slots SET holder = NULL, lease_until = NULL WHERE id = 1");
         jdbc.update("""
                 UPDATE training_attempts SET status = 'FAILED', token = NULL, lease_until = NULL
                 WHERE owner_id IN (SELECT id FROM _user WHERE username LIKE 'training-test-%') AND status = 'CHECKING'
                 """);
+    }
+
+    private TrainingStore.Attempt accepted(Fixture fixture, UUID exercise) {
+        var engine = mock(ChessEngine.class);
+        when(engine.name()).thenReturn("Stockfish fixture");
+        when(engine.evaluate(any(), isNull())).thenReturn(eval("d2d4", 20));
+        doReturn(eval("b1c3", 10)).when(engine).evaluate(any(), eq("b1c3"));
+        when(engines.open(anyString(), any())).thenReturn(engine);
+        return service.submit(fixture.owner, exercise, UUID.randomUUID(), "b1c3");
+    }
+
+    private CoachGateway.Generated explanation() {
+        return new CoachGateway.Generated(new CoachText("Развитие фигур", "Этот ход развивает коня и сохраняет хорошую оценку позиции. Исходный ход был заметно слабее.",
+                "Перед ходом сравнивайте активность своих фигур."), "fixture-model", 123L, 45L);
+    }
+
+    @Test
+    void explanationsRunAfterAnAttemptAreCachedAndOwnerScoped() throws Exception {
+        var fixture = fixture(); var other = fixture();
+        var exercise = store.start(fixture.owner, fixture.analysis, 3);
+        var attempt = accepted(fixture, exercise.id());
+        var requested = coach.request(fixture.owner, attempt.id());
+        assertEquals("PENDING", requested.status());
+        assertEquals(requested.id(), coach.request(fixture.owner, attempt.id()).id());
+        when(gateway.explain(anyString())).thenReturn(explanation());
+        var worker = new CoachWorker(coach, gateway);
+        try {
+            worker.tick();
+            long deadline = System.nanoTime() + java.time.Duration.ofSeconds(5).toNanos();
+            while (!coach.get(fixture.owner, requested.id()).status().equals("SUCCEEDED") && System.nanoTime() < deadline) Thread.sleep(10);
+        } finally { worker.stop(); }
+        var complete = coach.get(fixture.owner, requested.id());
+        assertEquals("SUCCEEDED", complete.status());
+        assertEquals(explanation().text(), complete.text());
+        assertEquals(1, complete.launches());
+        assertEquals(123L, complete.inputTokens());
+        assertEquals(requested.id(), coach.request(fixture.owner, attempt.id()).id());
+        String otherToken = "Bearer " + jwt.generateToken(users.findById(other.owner).orElseThrow());
+        mvc.perform(get("/api/me/training/explanations/{id}", requested.id()).header("Authorization", otherToken)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/me/training/attempts/{id}/explanation", attempt.id()).header("Authorization", otherToken)).andExpect(status().isNotFound());
+        verify(gateway, times(1)).explain(anyString());
+    }
+
+    @Test
+    void equivalentRepeatedAttemptsReuseTheExplanationWithoutAnotherLaunch() {
+        var fixture = fixture(); var exercise = store.start(fixture.owner, fixture.analysis, 3);
+        var first = accepted(fixture, exercise.id());
+        var explanation = coach.request(fixture.owner, first.id());
+        var claim = coach.claim().orElseThrow();
+        coach.complete(claim, explanation());
+        var second = accepted(fixture, exercise.id());
+        var reused = coach.request(fixture.owner, second.id());
+        assertEquals("SUCCEEDED", reused.status());
+        assertEquals(0, reused.launches());
+        assertEquals(coach.get(fixture.owner, explanation.id()).text(), reused.text());
+        assertEquals(1, jdbc.queryForObject("SELECT sum(launches) FROM coach_daily_usage", Integer.class));
+        assertTrue(coach.claim().isEmpty());
+    }
+
+    @Test
+    void dailyLimitBlocksTheProcessAndRetriesAreExplicitAndBounded() {
+        var fixture = fixture(); var exercise = store.start(fixture.owner, fixture.analysis, 3);
+        var attempt = accepted(fixture, exercise.id());
+        var explanation = coach.request(fixture.owner, attempt.id());
+        jdbc.update("INSERT INTO coach_daily_usage(day, launches) VALUES ((clock_timestamp() AT TIME ZONE 'UTC')::date, 10)");
+        assertTrue(coach.claim().isEmpty());
+        assertEquals("FAILED", coach.get(fixture.owner, explanation.id()).status());
+        assertEquals(0, coach.get(fixture.owner, explanation.id()).launches());
+        verifyNoInteractions(gateway);
+        jdbc.update("UPDATE coach_daily_usage SET launches = 0");
+        for (int attemptNumber = 0; attemptNumber < 3; attemptNumber++) {
+            coach.retry(fixture.owner, explanation.id());
+            var claim = coach.claim().orElseThrow();
+            coach.fail(claim, "Test interruption");
+        }
+        assertThrows(com.autotests.lichessbackend.exception.ConflictException.class, () -> coach.retry(fixture.owner, explanation.id()));
+        assertEquals(3, jdbc.queryForObject("SELECT sum(launches) FROM coach_daily_usage", Integer.class));
+    }
+
+    @Test
+    void expiredExplanationCannotOverwriteANewerGenerationAndNoAutomaticRetrySpendsUsage() {
+        var fixture = fixture(); var exercise = store.start(fixture.owner, fixture.analysis, 3);
+        var attempt = accepted(fixture, exercise.id());
+        var explanation = coach.request(fixture.owner, attempt.id());
+        var stale = coach.claim().orElseThrow();
+        jdbc.update("UPDATE coach_explanations SET lease_until = clock_timestamp() - INTERVAL '1 second' WHERE id = ?", explanation.id());
+        assertTrue(coach.claim().isEmpty());
+        assertEquals("FAILED", coach.get(fixture.owner, explanation.id()).status());
+        coach.retry(fixture.owner, explanation.id());
+        var current = coach.claim().orElseThrow();
+        coach.complete(stale, explanation());
+        assertEquals("RUNNING", coach.get(fixture.owner, explanation.id()).status());
+        coach.complete(current, explanation());
+        assertEquals("SUCCEEDED", coach.get(fixture.owner, explanation.id()).status());
+        assertEquals(2, coach.get(fixture.owner, explanation.id()).launches());
     }
 
     @Test

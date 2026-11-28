@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "title": { "type": "string" },
+    "explanation": { "type": "string" },
+    "practiceTip": { "type": "string" }
+  },
+  "required": ["title", "explanation", "practiceTip"],
+  "additionalProperties": false
+}

@@ -21,7 +21,9 @@ public class AddGameDto implements GameData {
     private String opponentUsername;
     @NotNull
     private GameResult result;
+    @Size(max = 255)
     private String openingName;
+    @Size(max = 255)
     private String speed;
     private Boolean rated;
     private LocalDateTime playedAt;

@@ -2,6 +2,7 @@
 
 Spring Boot application for importing a player's recent Lichess games and calculating statistics.
 Requires Java 25 and Maven 3.9+. The Maven wrapper is also available.
+The project uses Spring Boot 3.5.16. Mockito is attached explicitly as a test JVM agent for Java 25.
 
 ## Architecture
 
@@ -16,6 +17,9 @@ Requires Java 25 and Maven 3.9+. The Maven wrapper is also available.
 - Game and player HTTP responses are DTOs. Games expose playerId instead of a nested player; players expose storedGames and timestamps instead of nested games.
 - DTOs are materialized in service transactions; Open Session in View is disabled. Player list counts are aggregated in the database.
 - The public players page reads server-rendered DTOs. Its forms call the authenticated REST API with the browser's JWT; the old MVC POST routes have been removed.
+- List requests validate sortable fields and append the primary key for deterministic pagination. The players page exposes previous/next links.
+- The logs page loads a protected `/api/admin/logs` endpoint using the browser's JWT. The page shell is public; log data requires ADMIN and is never cached. LogService uses `logging.file.name` and reads at most the final 256 KiB and 200 lines.
+- MVC errors share one response shape: timestamp, status, error, message, and fieldErrors. Standard request errors retain their HTTP status (including 400, 404, 405, 406, and 415).
 
 ## Local development
 
@@ -92,3 +96,50 @@ mvn test -Ppostgres
 
 The default test run uses H2. The postgres profile additionally runs the import contract against PostgreSQL 17 using Testcontainers; it fails if Docker is unavailable.
 GitHub Actions runs the postgres profile on pushes and pull requests.
+
+## Review findings and changes (2026-11-28)
+
+The review covered all application and test sources, database migrations, configuration, static pages,
+templates, Maven configuration, and CI. Ten added regression checks first reproduced failures in the original implementation.
+
+- Signed JWTs without a subject or expiration are rejected with 401. Signing keys and positive token lifetime are validated when JwtService is constructed; its parser and key are reused.
+- Registration and login validate BCrypt's 72-byte UTF-8 limit. Character-count validation alone accepted passwords that caused a server error. Concurrent duplicate registrations now produce a conflict before a token is issued.
+- Invalid numeric IDs, invalid method parameters, and unsupported sort properties return 400. Standard Spring MVC exceptions are handled by ResponseEntityExceptionHandler instead of becoming generic 500 responses. Optional game text fields respect database column limits.
+- Servlet ERROR dispatch is permitted without exposing direct requests to `/error`. This preserves 403 responses for authenticated non-administrators on the real server; previously a second security check replaced them with 401. An embedded-server regression test covers this behavior.
+- Player creation and synchronization validate Lichess usernames, including historical 2–30 character account names. The previous 3–20 limit excluded existing accounts; whitespace and path metacharacters are rejected.
+- Lichess records require a game ID and an identifiable player side; unknown winner values are rejected. New imports skip created, ongoing, and aborted games. A missing Lichess account returns 404.
+- Imported `playedAt` values now represent UTC, independent of the server time zone. Existing timestamps are left untouched: determine the original server time zone before planning a data conversion. Player creation/update timestamps still follow the existing local-time model.
+- The logs page works with header-based JWT authentication, honors the configured filename, and bounds memory use. Output is inserted as text, including log lines containing HTML.
+- Maven wrapper settings are no longer ignored, new rotated logs are ignored, and HELP.md references the project's Spring Boot generation.
+
+Spring Boot was updated from 3.5.6 to 3.5.16 to take the available fixes within the same generation.
+The original dependency versions fall within the affected ranges for
+[CVE-2026-22732](https://spring.io/security/cve-2026-22732) (servlet response headers) and
+[CVE-2026-40973](https://spring.io/security/cve-2026-40973/) (application temporary directories).
+The latter advisory's session-persistence exploit condition is not enabled by this stateless application's configuration.
+This dependency update is not a claim that every advisory is exploitable here or that a complete dependency vulnerability scan has been performed.
+
+Verification completed on Java 25:
+
+- `mvn -o verify`: 64 tests, zero failures/errors/skips, and a packaged executable JAR.
+- A separate `mvn -o test` run with datasource environment variables pointing to an isolated PostgreSQL 18 database: 64 tests, zero failures/errors/skips. The Spring integration contexts used PostgreSQL; standalone migration unit tests still use their explicit H2 URLs.
+- The packaged JAR started on a loopback-only random port and passed 17 HTTP smoke checks, including registration/login, duplicate conflict, anonymous/admin restrictions, pagination, invalid IDs/sorts/usernames, and unsupported request content type.
+- Both changed JavaScript files passed `node --check`; `git diff --check` passed.
+- The local machine has no Docker, so the Testcontainers PostgreSQL 17 profile was not run locally. CI retains its existing `-Ppostgres verify` job. Temporary local application/database processes were stopped after verification.
+
+## Architecture improvements to prioritize
+
+| Priority | Area | Recommended change and reason |
+| --- | --- | --- |
+| P1 | Supported dependencies | Plan and test a migration to a maintained Spring Boot generation, including the matching springdoc version. [3.5.16 is the last OSS release of 3.5.x](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/); a patch upgrade does not restore ongoing OSS support. Add dependency and GitHub Actions update checks to CI. |
+| P1 | Upstream request control | PlayerSyncService can issue concurrent external requests without a shared limiter. Add bounded concurrency, per-player request deduplication, and a bounded retry policy honoring Lichess 429/Retry-After responses. Preserve the current boundary that keeps network I/O outside write transactions. |
+| P2 | Statistics | StatsService loads every Game entity to count results and openings. Replace this with repository aggregate projections and a limited top-openings query so memory use does not grow with a player's history. Verify identical counts and tie ordering on H2 and PostgreSQL. |
+| P2 | Import queries | PlayerGameImportService performs an existence query per game. Fetch existing IDs for the batch in one query and use a set for duplicates within that batch; retain the database uniqueness constraint and write lock. |
+| P2 | Player lookups | PlayerRepository's case-insensitive username lookup applies a case-folding expression to username. Query the already unique, indexed canonicalUsername column using PlayerUsername.canonical to make the existing canonical index useful for reads. |
+| P2 | Time model | Establish one UTC policy for all persisted timestamps; prefer Instant with an explicit schema/data migration. Do not reinterpret historical local timestamps without knowing their source time zone. |
+| P2 | Feature boundaries | Keep a modular monolith, with packages for auth, players/games, Lichess integration, and observability. Keep transport DTOs and upstream mapping at their respective boundaries; move demo security endpoints into a dev-only module or profile. |
+| P2 | Authentication lifecycle | If persistent browser sessions and server-side logout become requirements, introduce short-lived access tokens and revocable refresh sessions. Evaluate an HttpOnly-cookie/BFF flow together with CSRF protection; the current explicit Bearer-token model has no server-side token revocation. |
+
+Lichess field and export behavior were checked against the
+[official API specification](https://github.com/lichess-org/api/blob/master/doc/specs/tags/games/api-games-user-username.yaml).
+Historical username limits come from [Lichess's form constraints](https://github.com/lichess-org/lila/blob/master/modules/common/src/main/Form.scala).

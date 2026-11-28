@@ -13,6 +13,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.autotests.lichessbackend.util.PageRequests;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -31,7 +34,9 @@ public class GameService {
     @Transactional(readOnly = true)
     public Page<GameResponseDto> getAllGames(Pageable pageable) {
         log.debug("Getting all games with pageable: {}", pageable);
-        return gameRepository.findAll(pageable).map(GameResponseDto::from);
+        return gameRepository.findAll(PageRequests.validated(pageable,
+                Set.of("id", "lichessGameId", "opponentUsername", "result", "openingName", "speed",
+                        "rated", "playedAt"))).map(GameResponseDto::from);
     }
 
     @Transactional(readOnly = true)
@@ -43,7 +48,7 @@ public class GameService {
                 .orElseThrow(() -> new NotFoundException("Game not found with id: " + id));
     }
 
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public GameResponseDto addGame(AddGameDto dto) {
         log.info("Adding game with lichessGameId: {}", dto.getLichessGameId());

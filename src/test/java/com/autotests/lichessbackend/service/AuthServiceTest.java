@@ -26,11 +26,11 @@ class AuthServiceTest {
     @Test
     void registersOnlyRegularUsersWithEncodedPasswords() {
         when(encoder.encode("password")).thenReturn("hash");
-        when(users.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(users.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(jwt.generateToken(any())).thenReturn("token");
         assertEquals("token", service.register(new RegisterRequest("alice", "password")).token());
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
-        verify(users).save(saved.capture());
+        verify(users).saveAndFlush(saved.capture());
         assertAll(() -> assertEquals(Role.USER, saved.getValue().getRole()),
                 () -> assertEquals("hash", saved.getValue().getPassword()),
                 () -> assertEquals("alice", saved.getValue().getUsername()));
@@ -41,8 +41,17 @@ class AuthServiceTest {
         when(users.findByUsername("alice")).thenReturn(Optional.of(new User()));
         assertThrows(ConflictException.class,
                 () -> service.register(new RegisterRequest("alice", "password")));
-        verify(users, never()).save(any());
+        verify(users, never()).saveAndFlush(any());
         verifyNoInteractions(encoder, jwt);
+    }
+
+    @Test
+    void concurrentDuplicateRegistrationDoesNotIssueToken() {
+        when(encoder.encode("password")).thenReturn("hash");
+        when(users.saveAndFlush(any())).thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate"));
+        assertThrows(ConflictException.class,
+                () -> service.register(new RegisterRequest("alice", "password")));
+        verifyNoInteractions(jwt);
     }
 
     @Test

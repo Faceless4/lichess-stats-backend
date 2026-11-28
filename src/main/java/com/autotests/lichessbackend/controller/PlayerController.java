@@ -8,6 +8,8 @@ import com.autotests.lichessbackend.service.PlayerService;
 import com.autotests.lichessbackend.service.PlayerSyncService;
 import com.autotests.lichessbackend.service.StatsService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
+import com.autotests.lichessbackend.util.PlayerUsername;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -29,7 +31,7 @@ public class PlayerController {
     }
 
     @PostMapping("/{username}/sync")
-    public SyncResponseDto sync(@PathVariable String username) {
+    public SyncResponseDto sync(@PathVariable @Pattern(regexp = PlayerUsername.PATTERN) String username) {
         log.info("REST sync request for player: {}", username);
         return playerSyncService.syncPlayerGames(username);
     }

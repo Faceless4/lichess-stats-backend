@@ -1,5 +1,6 @@
 package com.autotests.lichessbackend.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,14 +41,15 @@ public class SecurityConfig {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> {
+                    auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     if (h2ConsoleEnabled) {
                         auth.requestMatchers("/h2-console/**").permitAll();
                     }
                     auth.requestMatchers("/login.html", "/register.html", "/dashboard.html", "/favicon.ico",
                                     "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-                            .requestMatchers(HttpMethod.GET, "/players-page", "/players-page/**", "/js/**").permitAll()
-                            .requestMatchers("/logs-page", "/api/admin/**").hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/players-page", "/players-page/**", "/logs-page", "/js/**").permitAll()
+                            .requestMatchers("/api/admin/**").hasRole("ADMIN")
                             .anyRequest().authenticated();
                 })
                 .authenticationProvider(authenticationProvider)

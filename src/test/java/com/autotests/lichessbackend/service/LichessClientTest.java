@@ -58,4 +58,58 @@ class LichessClientTest {
         server.expect(anything()).andRespond(withSuccess("", MediaType.TEXT_PLAIN));
         assertTrue(client.fetchGamesByUsername("alice", 30).isEmpty());
     }
+
+    @Test
+    void rejectsGameWithoutId() {
+        respond("{\"players\":{\"white\":{\"user\":{\"name\":\"alice\"}}}}");
+        assertThrows(SyncException.class, () -> client.fetchGamesByUsername("alice", 30));
+    }
+
+    @Test
+    void rejectsGameThatDoesNotContainRequestedPlayer() {
+        respond("""
+                {"id":"unrelated","players":{"white":{"user":{"name":"bob"}},"black":{"user":{"name":"carol"}}},"winner":"black"}
+                """);
+        assertThrows(SyncException.class, () -> client.fetchGamesByUsername("alice", 30));
+    }
+
+    @Test
+    void rejectsUnknownWinner() {
+        respond("{\"id\":\"bad-winner\",\"players\":{\"white\":{\"user\":{\"name\":\"alice\"}}},\"winner\":\"purple\"}");
+        assertThrows(SyncException.class, () -> client.fetchGamesByUsername("alice", 30));
+    }
+
+    @Test
+    void convertsTimestampsToUtcRegardlessOfServerTimeZone() {
+        respond("{\"id\":\"utc-game\",\"players\":{\"white\":{\"user\":{\"name\":\"alice\"}}},\"createdAt\":1704067200000}");
+        var previous = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Honolulu"));
+            assertEquals(java.time.LocalDateTime.of(2024, 1, 1, 0, 0),
+                    client.fetchGamesByUsername("alice", 30).getFirst().getPlayedAt());
+        } finally {
+            java.util.TimeZone.setDefault(previous);
+        }
+    }
+
+    private void respond(String body) {
+        server.expect(anything()).andRespond(withSuccess(body, MediaType.TEXT_PLAIN));
+    }
+
+    @Test
+    void unknownLichessPlayerIsReportedAsNotFound() {
+        server.expect(anything()).andRespond(withResourceNotFound());
+        assertThrows(com.autotests.lichessbackend.exception.NotFoundException.class,
+                () -> client.fetchGamesByUsername("alice", 30));
+    }
+
+    @Test
+    void unfinishedAndAbortedGamesDoNotBecomeDraws() {
+        respond("""
+                {"id":"ongoing","status":"started"}
+                {"id":"aborted","status":"aborted"}
+                {"id":"created","status":"created"}
+                """);
+        assertTrue(client.fetchGamesByUsername("alice", 30).isEmpty());
+    }
 }

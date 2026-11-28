@@ -42,7 +42,7 @@ for (const form of forms) {
             }
             if (!response.ok) {
                 const error = await response.json().catch(() => ({}));
-                message.textContent = error.fieldErrors
+                message.textContent = error.fieldErrors && Object.keys(error.fieldErrors).length
                     ? Object.values(error.fieldErrors).join(' ')
                     : error.message || 'The request failed. Please try again.';
                 return;

@@ -2,11 +2,9 @@ target/
 *.iml
 .idea/
 
-# Maven
-.mvn/
-
 # Logs
 *.log
+logs/*.log.*
 
 # Compiled files
 *.class

@@ -24,7 +24,7 @@
 
             <input id="username"
                    type="text"
-                   name="username" required minlength="3" maxlength="20"
+                   name="username" required minlength="2" maxlength="30" pattern="[A-Za-z0-9_-]+"
                    class="form-control">
 
         </div>
@@ -57,7 +57,7 @@
                     </button>
                 </form>
 
-                <a th:href="@{'/players-page/' + ${player.username} + '/stats'}"
+                <a th:href="@{/players-page/{username}/stats(username=${player.username})}"
                    class="btn btn-sm btn-info">
                     Stats
                 </a>
@@ -66,6 +66,14 @@
         </tbody>
 
     </table>
+
+    <nav aria-label="Player pages" th:if="${players.totalPages > 1}">
+        <a th:if="${players.hasPrevious()}"
+           th:href="@{/players-page(page=${players.number - 1},size=${players.size},sort=${param.sort})}">Previous</a>
+        <span th:text="|Page ${players.number + 1} of ${players.totalPages}|"></span>
+        <a th:if="${players.hasNext()}"
+           th:href="@{/players-page(page=${players.number + 1},size=${players.size},sort=${param.sort})}">Next</a>
+    </nav>
 
 </div>
 

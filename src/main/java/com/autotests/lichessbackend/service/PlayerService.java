@@ -11,6 +11,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.autotests.lichessbackend.util.PageRequests;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -47,7 +49,8 @@ public class PlayerService {
     @Transactional(readOnly = true)
     public Page<PlayerResponseDto> getAllPlayers(Pageable pageable) {
         log.debug("Getting all players with pageable: {}", pageable);
-        return playerRepository.findResponses(pageable);
+        return playerRepository.findResponses(PageRequests.validated(pageable,
+                Set.of("id", "username", "createdAt", "updatedAt")));
     }
 
     @Transactional(readOnly = true)

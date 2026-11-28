@@ -19,6 +19,9 @@ class AddGameDtoTest {
             assertEquals(1, validator.validate(dto).size());
             dto.setPlayerId(1L);
             assertTrue(validator.validate(dto).isEmpty());
+            dto.setOpeningName("x".repeat(256));
+            dto.setSpeed("x".repeat(256));
+            assertEquals(2, validator.validate(dto).size());
         }
     }
 }

@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" lang="">
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
     <title>Application Logs</title>
+    <script src="/js/logs.js" defer></script>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css"
           rel="stylesheet">
@@ -16,14 +18,12 @@
     <h1 class="mb-4">Application Logs</h1>
 
     <div class="alert alert-info">
-        Showing last 200 log lines from logs/lichess-backend.log
+        Showing up to 200 recent lines from the configured application log.
+        <a href="/login.html">Sign in</a>
     </div>
 
-    <pre class="bg-dark text-light p-3 rounded"
-         style="white-space: pre-wrap; max-height: 700px; overflow-y: auto;"
-         th:each="line : ${logs}"
-         th:text="${line}">
-    </pre>
+    <pre id="log-output" class="bg-dark text-light p-3 rounded" role="status" aria-live="polite"
+         style="white-space: pre-wrap; max-height: 700px; overflow-y: auto;">Loading logs…</pre>
 
 </div>
 

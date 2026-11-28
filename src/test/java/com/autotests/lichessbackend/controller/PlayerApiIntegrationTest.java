@@ -124,8 +124,22 @@ class PlayerApiIntegrationTest {
         String token = register("regular-role-user");
         mvc.perform(get("/api/admin/dashboard").header("Authorization", token))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/logs-page").header("Authorization", token))
+        mvc.perform(get("/api/admin/logs").header("Authorization", token))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void logsShellIsPublicButLogDataRequiresAdministrator() throws Exception {
+        mvc.perform(get("/logs-page")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/js/logs.js")));
+        mvc.perform(get("/api/admin/logs")).andExpect(status().isUnauthorized());
+        String token = register("log-admin-user");
+        var admin = users.findByUsername("log-admin-user").orElseThrow();
+        admin.setRole(com.autotests.lichessbackend.util.Role.ADMIN);
+        users.save(admin);
+        mvc.perform(get("/api/admin/logs").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isArray())
+                .andExpect(header().string("Cache-Control", "no-store"));
     }
 
 
@@ -141,6 +155,50 @@ class PlayerApiIntegrationTest {
     }
 
     @Autowired com.autotests.lichessbackend.repository.UserRepository users;
+
+    @Test
+    void invalidNumericIdReturnsBadRequest() throws Exception {
+        mvc.perform(get("/api/games/not-a-number").header("Authorization", register("invalid-id-user")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${application.security.jwt.secret-key}")
+    String jwtSecret;
+
+    @Test
+    void signedTokensWithoutRequiredClaimsReturnUnauthorized() throws Exception {
+        register("claim-check-user");
+        var key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(io.jsonwebtoken.io.Decoders.BASE64.decode(jwtSecret));
+        String noExpiration = io.jsonwebtoken.Jwts.builder().subject("claim-check-user").signWith(key).compact();
+        String noSubject = io.jsonwebtoken.Jwts.builder()
+                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000)).signWith(key).compact();
+        for (String token : List.of(noExpiration, noSubject)) {
+            mvc.perform(get("/api/players").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    void unsupportedRequestContentTypeReturnsUnsupportedMediaType() throws Exception {
+        mvc.perform(post("/api/players").header("Authorization", register("content-type-user"))
+                        .contentType(MediaType.TEXT_PLAIN).content("alice"))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    void unsupportedSortReturnsBadRequest() throws Exception {
+        mvc.perform(get("/api/players").param("sort", "missingField")
+                        .header("Authorization", register("invalid-sort-user")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void invalidSyncUsernameDoesNotContactLichess() throws Exception {
+        mvc.perform(post("/api/players/bad name/sync")
+                        .header("Authorization", register("invalid-sync-user")))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(client);
+    }
 
     private String register(String username) throws Exception {
         var response = mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)

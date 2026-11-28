@@ -49,6 +49,46 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void passwordExceedingBcryptByteLimitReturnsBadRequest() throws Exception {
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"unicode-password\",\"password\":\"" + "я".repeat(40) + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void unicodePasswordAtBcryptByteLimitCanRegisterAndLogin() throws Exception {
+        String body = "{\"username\":\"unicode-boundary\",\"password\":\"" + "я".repeat(36) + "\"}";
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void simultaneousRegistrationsReturnSuccessAndConflict() throws Exception {
+        String body = "{\"username\":\"concurrent-auth\",\"password\":\"password123\"}";
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Integer> register = () -> {
+                ready.countDown();
+                if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new AssertionError("Start timed out");
+                }
+                return mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+                        .andReturn().getResponse().getStatus();
+            };
+            var first = executor.submit(register);
+            var second = executor.submit(register);
+            assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            var statuses = java.util.stream.Stream.of(first.get(20, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(20, java.util.concurrent.TimeUnit.SECONDS)).sorted().toList();
+            assertEquals(java.util.List.of(200, 409), statuses);
+        }
+    }
+
+    @Test
     void duplicateRegistrationReturnsConflictAndValidCredentialsCanLogin() throws Exception {
         String body = """
                 {"username":"duplicate-user","password":"password123"}

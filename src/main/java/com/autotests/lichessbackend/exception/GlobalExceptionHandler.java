@@ -1,81 +1,86 @@
 package com.autotests.lichessbackend.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Slf4j
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+    public record ApiError(Instant timestamp, int status, String error, String message,
+                           Map<String, String> fieldErrors) {}
+
     @ExceptionHandler(NotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    public Map<String, Object> handleNotFound(NotFoundException exception) {
-        log.warn("Not found error: {}", exception.getMessage());
-        return Map.of("timestamp", Instant.now(), "status", 404, "error", "Not Found", "message", exception.getMessage());
+    public ResponseEntity<Object> handleNotFound(NotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
     @ExceptionHandler(SyncException.class)
-    @ResponseStatus(HttpStatus.BAD_GATEWAY)
-    public Map<String, Object> handleSyncException(SyncException exception) {
-        log.error("Sync error: {}", exception.getMessage(), exception);
-        return Map.of("timestamp", Instant.now(), "status", 502, "error", "Sync Error", "message", exception.getMessage());
-    }
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Map<String, Object> handleValidationException(MethodArgumentNotValidException exception) {
-        Map<String, String> fieldErrors = new LinkedHashMap<>();
-        exception.getBindingResult().getFieldErrors().forEach(error -> fieldErrors.put(error.getField(), error.getDefaultMessage()));
-        log.warn("Validation failed: {}", fieldErrors);
-        return Map.of("timestamp", Instant.now(), "status", 400, "error", "Validation Failed", "message", "Request validation failed", "fieldErrors", fieldErrors);
-    }
-
-    @ExceptionHandler(NoResourceFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    public Map<String, Object> handleNoResourceFound(NoResourceFoundException exception) {
-        log.warn("Resource not found: {}", exception.getMessage());
-        return Map.of("timestamp", Instant.now(), "status", 404, "error", "Not Found", "message", exception.getMessage());
+    public ResponseEntity<Object> handleSyncException(SyncException exception) {
+        log.error("Synchronization failed", exception);
+        return error(HttpStatus.BAD_GATEWAY, exception.getMessage());
     }
 
     @ExceptionHandler(ConflictException.class)
-    @ResponseStatus(HttpStatus.CONFLICT)
-    public Map<String, Object> handleConflict(ConflictException exception) {
-        return Map.of("status", 409, "message", exception.getMessage());
+    public ResponseEntity<Object> handleConflict(ConflictException exception) {
+        return error(HttpStatus.CONFLICT, exception.getMessage());
     }
 
-    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
-    @ResponseStatus(HttpStatus.UNAUTHORIZED)
-    public Map<String, Object> handleAuthentication() {
-        return Map.of("status", 401, "message", "Invalid credentials");
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<Object> handleBadRequest(BadRequestException exception) {
+        return error(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
-    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
-    @ResponseStatus(HttpStatus.FORBIDDEN)
-    public Map<String, Object> handleAccessDenied() {
-        return Map.of("status", 403, "message", "Access denied");
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<Object> handleAuthentication() {
+        return error(HttpStatus.UNAUTHORIZED, "Invalid credentials");
     }
 
-    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Map<String, Object> handleUnreadableRequest() {
-        return Map.of("status", 400, "message", "Invalid request body");
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Object> handleAccessDenied() {
+        return error(HttpStatus.FORBIDDEN, "Access denied");
     }
 
-    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
-    @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
-    public Map<String, Object> handleUnsupportedMethod() {
-        return Map.of("status", 405, "message", "HTTP method is not supported for this endpoint");
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        exception.getBindingResult().getFieldErrors().forEach(field ->
+                fields.putIfAbsent(field.getField(), field.getDefaultMessage()));
+        return new ResponseEntity<>(new ApiError(Instant.now(), status.value(), "Validation Failed",
+                "Request validation failed", fields), headers, status);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        HttpStatus httpStatus = HttpStatus.resolve(status.value());
+        String message = httpStatus == null ? "Request failed" : httpStatus.getReasonPhrase();
+        return new ResponseEntity<>(new ApiError(Instant.now(), status.value(), message, message, Map.of()),
+                headers, status);
     }
 
     @ExceptionHandler(Exception.class)
-    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-    public Map<String, Object> handleGeneralException(Exception exception) {
+    public ResponseEntity<Object> handleGeneralException(Exception exception) {
         log.error("Unexpected application error", exception);
-        return Map.of("timestamp", Instant.now(), "status", 500, "error", "Internal Server Error", "message", "Unexpected application error");
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected application error");
+    }
+
+    private ResponseEntity<Object> error(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(new ApiError(Instant.now(), status.value(),
+                status.getReasonPhrase(), message, Map.of()));
     }
 }

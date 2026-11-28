@@ -80,6 +80,9 @@
             analyze.disabled = !game.sourceAvailable || !game.playerColor;
             actions.append(analyze);
             if (job) actions.append(button('View moves', () => select(job)));
+            if (job?.status === 'SUCCEEDED' && job.weakMoves > 0) {
+                actions.append(button('Потренироваться', () => window.ChessTrainer.start(job.id)));
+            }
             body.append(row);
         }
     }
@@ -115,6 +118,7 @@
         if (version !== movesVersion) return;
         element('analysis-results').hidden = false;
         element('analysis-result-title').textContent = `Game ${selectedJob.gameId}: ${progress(selectedJob)}${selectedJob.status === 'SUCCEEDED' ? '' : ' (partial results)'}`;
+        element('training-next').disabled = selectedJob.status !== 'SUCCEEDED' || !selectedJob.weakMoves;
         const body = element('analysis-moves');
         body.replaceChildren();
         for (const move of result.content) {
@@ -127,6 +131,10 @@
             cell(row, move.lossCp === null ? '—' : String(move.lossCp));
             cell(row, move.quality.replaceAll('_', ' '));
             const position = cell(row, '');
+            if (!['BEST', 'GOOD', 'UNASSESSED'].includes(move.quality) && selectedJob.status === 'SUCCEEDED') {
+                const sourceJob = selectedJob.id;
+                position.append(button('Потренироваться', () => window.ChessTrainer.start(sourceJob, move.ply)));
+            }
             const details = document.createElement('details');
             const summary = document.createElement('summary');
             summary.textContent = 'FEN and continuation';
@@ -177,6 +185,7 @@
     }
 
     element('analysis-refresh').addEventListener('click', refresh);
+    element('training-next').addEventListener('click', () => { if (selectedJob) window.ChessTrainer.start(selectedJob.id); });
     element('analysis-games-prev').addEventListener('click', () => { gamesPage--; refresh(); });
     element('analysis-games-next').addEventListener('click', () => { gamesPage++; refresh(); });
     element('analysis-moves-prev').addEventListener('click', () => { movesPage--; loadMoves().catch(error => { message.textContent = error.message; }); });

@@ -164,11 +164,54 @@ Replay returns FEN positions with ply numbers and preceding UCI moves; ply zero 
 Other variants are archived and explicitly rejected by the replay API with 409.
 Legacy/manual games without a source return 404 for replay; synchronize again to backfill games within the recent-game limit.
 
-Stockfish execution and mistake detection are implemented below. Interactive training attempts and natural-language explanations are subsequent features.
+Stockfish execution, mistake detection, interactive exercises and Codex explanations are implemented below.
 Analysis consumes immutable source versions and persists engine version/settings and results, using player color when measuring move quality.
 Future exercise selection and explanations should consume these engine results.
-Explanation integration is planned through your locally authenticated Codex CLI, using your ChatGPT plan allowance and cached responses.
-The chess-analysis feature itself makes no Codex or OpenAI API calls.
+Explanations use your locally authenticated Codex CLI, your ChatGPT plan allowance and cached responses.
+Background game analysis itself makes no Codex calls. An explanation is requested after you submit a training move.
+
+## Personal training
+
+1. Synchronize games and wait for analysis to succeed.
+2. Click **Потренироваться** beside a game or a weak move. **Потренироваться на следующей ошибке** selects the next unsolved position.
+3. The board opens before the original mistake, oriented toward your side. The answer stays hidden.
+4. Click or drag a piece to a legal destination, choose a promotion if needed, then click **Проверить ход**.
+5. Stockfish checks the move. A different move is accepted when its CP score is within 30 centipawns of the best,
+   or when it preserves the relevant forced-mate outcome. CP searches below depth 8 remain uncertain.
+6. Review your line and the best line with the arrow buttons. Codex explains the original mistake and your attempt in Russian.
+
+Legal move previews, SAN and FEN come from the server, including castling, promotion and en passant.
+Each request has an idempotency UUID: a repeated network request does not repeat the engine check.
+Attempts, accepted positions and explanations are stored in PostgreSQL. **Продолжить тренировку** reopens the last exercise;
+**Последняя попытка** restores its saved feedback and explanation.
+Training is scoped to the authenticated owner and to an immutable analyzed source. Changing Stockfish requires a new compatible game analysis.
+Training and background analysis share a leased Stockfish slot; a busy engine returns an actionable retry message.
+Move checks execute outside database transactions. Interrupted checks expire after 90 seconds and can be submitted again.
+
+The Codex CLI must be installed and signed in with **ChatGPT** (`codex login`). On this Windows machine it is already available.
+The runtime discovers the native npm-installed binary; `CODEX_CLI_PATH` can explicitly select an executable.
+`CODEX_COACH_MODEL` optionally selects an available model; otherwise the CLI default is used.
+The runner forces ChatGPT authentication, strips API keys and backend credentials from the child environment,
+ignores user Codex configuration, disables shell/app/image/web tools and runs in a separate read-only working folder.
+No API-key fallback is implemented. The model receives only bounded, engine-verified chess facts, never application passwords or user identity.
+Responses use a strict JSON schema, UTF-8, text rendering and a 90-second deadline; output is bounded and child processes are cleaned up.
+
+Explanations are queued and cached. Opening the same saved attempt reuses its explanation.
+Equivalent verified contexts can also reuse a cached response. Generation failures do not discard engine feedback.
+Retries are explicit and limited to three launches per explanation; abandoned generation is not retried automatically.
+`coach.max-launches-per-day=10` limits launches across the application per UTC day, including failed launches.
+Set it to zero to disable new generations. This application limit is independent of the remaining ChatGPT plan allowance.
+`coach.worker-enabled=false` disables the generator worker. Normal tests use a fake gateway and never consume Codex usage.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/me/training/exercises` | Start `{ "analysisJobId": "uuid", "ply": 32 }`; omit ply for the next unsolved position |
+| `GET /api/me/training/exercises/{id}` | Position, legal moves/previews and progress; excludes the solution |
+| `POST /api/me/training/exercises/{id}/attempts` | Check `{ "requestId": "uuid", "move": "f6g4" }`; reveal feedback after checking |
+| `GET /api/me/training/attempts/{id}` | Restore my attempt and engine feedback |
+| `POST /api/me/training/attempts/{id}/explanation` | Idempotently request or reuse its Codex explanation |
+| `GET /api/me/training/explanations/{id}` | My explanation's state and cached text |
+| `POST /api/me/training/explanations/{id}/retry` | Explicitly retry a failed generation within the configured limits |
 
 ## Chess analysis
 
@@ -224,6 +267,7 @@ V1 creates the schema, V2 scopes game uniqueness to a player, V3 introduces cano
 and V4 converts legacy timestamps to `TIMESTAMP(6) WITH TIME ZONE`.
 V5 adds versioned game sources; V6 adds personal profiles and registration admission; V7 adds the durable synchronization queue.
 V8 adds analysis jobs, lease coordination and per-move checkpoints. Previously applied migrations are unchanged.
+V9 adds private exercises, attempts and shared engine admission; V10 adds cached Codex explanations and UTC launch accounting.
 Existing case-colliding player names must be resolved before V3.
 The old in-memory H2 database is not copied automatically: a still-running legacy instance must export any needed data before shutdown.
 

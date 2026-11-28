@@ -38,7 +38,7 @@ public class SecurityConfig {
                     auth.requestMatchers("/login.html", "/register.html", "/dashboard.html", "/favicon.ico",
                                     "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-                            .requestMatchers(HttpMethod.GET, "/players-page", "/players-page/**", "/logs-page", "/js/**").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/players-page", "/players-page/**", "/logs-page", "/js/**", "/css/**").permitAll()
                             .requestMatchers("/api/admin/**").hasRole("ADMIN")
                             .anyRequest().authenticated();
                 })

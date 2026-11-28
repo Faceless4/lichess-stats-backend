@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <title>Players</title>
     <script src="/js/players.js" defer></script>
+    <script src="/js/training.js" defer></script>
     <script src="/js/analysis.js" defer></script>
+    <link href="/css/training.css" rel="stylesheet">
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css"
           rel="stylesheet">
@@ -45,6 +47,7 @@
         <p>Stockfish checks your moves. Scores are from your side of the board. Completed analyses are reused.</p>
         <p id="analysis-message" role="status" aria-live="polite"></p>
         <button id="analysis-refresh" type="button" class="btn btn-outline-primary mb-2">Refresh my games</button>
+        <button id="training-resume" type="button" class="btn btn-success mb-2" hidden>Продолжить тренировку</button>
         <div class="table-responsive">
             <table class="table table-bordered">
                 <thead><tr><th>Game</th><th>Opponent</th><th>Color</th><th>Analysis</th><th>Actions</th></tr></thead>
@@ -57,6 +60,7 @@
         <ul id="analysis-jobs" aria-live="polite"></ul>
         <div id="analysis-results" hidden>
             <h3 id="analysis-result-title" class="h5 mt-3">Analyzed moves</h3>
+            <button id="training-next" type="button" class="btn btn-success mb-2" disabled>Потренироваться на следующей ошибке</button>
             <p>CP loss is a search estimate: 100 centipawns = one pawn. Labels use 50/100/200 CP thresholds.
                 Shallow searches are marked unassessed. A mate score is kept separate from centipawns.</p>
             <label><input id="analysis-weak-only" type="checkbox" checked> Show weak moves only</label>
@@ -71,6 +75,47 @@
             <button id="analysis-moves-next" type="button" class="btn btn-sm btn-outline-secondary" disabled>Next moves</button>
         </div>
     </section>
+    <dialog id="training-dialog" class="training-dialog" aria-labelledby="training-title">
+        <div class="training-header">
+            <h2 id="training-title">Найдите хороший ход</h2>
+            <button id="training-close" type="button" class="btn btn-outline-secondary">Закрыть</button>
+        </div>
+        <p id="training-status" role="status" aria-live="polite"></p>
+        <div class="training-layout">
+            <section aria-label="Шахматная позиция">
+                <div id="training-board" class="training-board" role="group" aria-label="Шахматная доска"></div>
+                <p id="training-selection" class="mt-2">Выберите фигуру и поле назначения.</p>
+                <div id="training-promotion" class="mb-2" hidden aria-label="Выбор фигуры для превращения"></div>
+                <button id="training-submit" type="button" class="btn btn-primary" disabled>Проверить ход</button>
+                <button id="training-reset" type="button" class="btn btn-outline-secondary">Изменить ход</button>
+                <button id="training-last" type="button" class="btn btn-outline-secondary mt-2" hidden>Последняя попытка</button>
+            </section>
+            <section>
+                <p id="training-progress"></p>
+                <div id="training-feedback" hidden>
+                    <h3 id="training-verdict" class="h5"></h3>
+                    <p id="training-evaluation"></p>
+                    <div class="training-line-controls">
+                        <button id="training-best-line" type="button" class="btn btn-sm btn-outline-primary">Лучшая линия</button>
+                        <button id="training-chosen-line" type="button" class="btn btn-sm btn-outline-primary">Ваш вариант</button>
+                        <button id="training-line-prev" type="button" class="btn btn-sm btn-outline-secondary">←</button>
+                        <button id="training-line-next" type="button" class="btn btn-sm btn-outline-secondary">→</button>
+                    </div>
+                    <p id="training-line-label"></p>
+                    <button id="training-retry-move" type="button" class="btn btn-outline-primary">Попробовать позицию ещё раз</button>
+                    <h3 class="h5 mt-4">Объяснение Codex</h3>
+                    <p id="training-coach-status" role="status" aria-live="polite"></p>
+                    <div id="training-coach-text" class="training-coach-text" hidden>
+                        <h4 id="training-coach-title" class="h6"></h4>
+                        <p id="training-coach-explanation"></p>
+                        <p id="training-coach-tip"></p>
+                    </div>
+                    <button id="training-coach-retry" type="button" class="btn btn-outline-secondary" hidden>Повторить запрос объяснения</button>
+                </div>
+                <button id="training-another" type="button" class="btn btn-success mt-3">Следующая позиция</button>
+            </section>
+        </div>
+    </dialog>
     <form action="/api/players" method="post" data-player-form class="mb-4">
 
         <div class="mb-3">

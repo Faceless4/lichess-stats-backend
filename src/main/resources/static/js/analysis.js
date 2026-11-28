@@ -1,6 +1,8 @@
 (() => {
     'use strict';
 
+    if (document.getElementById('application-controls')?.dataset.serverRendered !== 'true') return;
+
     const element = id => document.getElementById(id);
     const message = element('analysis-message');
     const active = job => job.status === 'PENDING' || job.status === 'RUNNING';

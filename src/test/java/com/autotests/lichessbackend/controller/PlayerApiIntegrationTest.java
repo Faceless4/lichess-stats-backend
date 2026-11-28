@@ -51,6 +51,8 @@ class PlayerApiIntegrationTest extends com.autotests.lichessbackend.support.Post
                 "page-game", "opponent", GameResult.DRAW, null, "blitz", false, null)));
         mvc.perform(get("/players-page").param("size", "100"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-server-rendered=\"true\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Этот HTML-файл является шаблоном"))))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("/api/players/page-player/sync")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("/js/players.js")));
         mvc.perform(get("/js/players.js")).andExpect(status().isOk());

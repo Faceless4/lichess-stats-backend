@@ -52,6 +52,10 @@ Concurrent first registrations are serialized in PostgreSQL. Set `REGISTRATION_M
 or explicitly choose `OPEN` for a shared installation. Local development binds to loopback.
 
 After signing in, open `/players-page` and link your Lichess username in **My Lichess profile**.
+Open the running application at `http://127.0.0.1:8080/login.html`, then `http://127.0.0.1:8080/players-page`.
+Creating the first local application account uses `http://127.0.0.1:8080/register.html`; its login is separate from your Lichess account.
+HTML files under `src/main/resources/templates` are server templates: opening them directly from disk or through an IDE preview does not run the application.
+For your own account, **Link profile** creates the player automatically; **Add player** is optional.
 Synchronization is restricted to that profile. Linking declares the training account; it does not verify ownership through OAuth.
 The page displays durable job history and supports cancellation. Refresh the page after a successful sync to update the players table.
 

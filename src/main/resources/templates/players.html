@@ -16,6 +16,16 @@
 
     <h1 class="mb-4">Lichess Players</h1>
 
+    <div th:remove="all" class="alert alert-warning" role="alert">
+        <strong>Откройте приложение через запущенный сервер.</strong>
+        <p>Этот HTML-файл является шаблоном. Запустите <code>scripts/Start-Application.ps1</code> из PowerShell 7,
+            затем откройте <a href="http://127.0.0.1:8080/players-page">http://127.0.0.1:8080/players-page</a>.</p>
+        <p>Войдите в приложение, укажите свой Lichess username в My Lichess profile и нажмите Link profile.</p>
+    </div>
+    <noscript><p class="alert alert-warning">Enable JavaScript to link your profile, synchronize games and run analysis.</p></noscript>
+
+    <fieldset id="application-controls" disabled th:attr="data-server-rendered=true">
+
     <p id="auth-message" hidden>Sign in to add players or synchronize games. <a href="/login.html">Sign in</a></p>
     <p id="request-message" role="status" aria-live="polite"></p>
     <form action="/api/me/lichess-profile" data-profile-form class="mb-4">
@@ -119,6 +129,8 @@
         <a th:if="${players.hasNext()}"
            th:href="@{/players-page(page=${players.number + 1},size=${players.size},sort=${param.sort})}">Next</a>
     </nav>
+
+    </fieldset>
 
 </div>
 

@@ -66,6 +66,8 @@ class GameAnalyzerTest {
         assertEquals(MoveQuality.MISTAKE, MoveQuality.classify("d2d4", best, score("d2d4", EngineScore.Type.CP, -80, 15)));
         assertEquals(MoveQuality.BLUNDER, MoveQuality.classify("d2d4", best, score("d2d4", EngineScore.Type.CP, -180, 15)));
         assertEquals(MoveQuality.UNASSESSED, MoveQuality.classify("d2d4", best, score("d2d4", EngineScore.Type.CP, -180, 4)));
+        assertEquals(MoveQuality.UNASSESSED, MoveQuality.classify("e2e4", score("e2e4", EngineScore.Type.CP, 20, 4),
+                score("e2e4", EngineScore.Type.CP, 20, 4)));
     }
 
     @Test

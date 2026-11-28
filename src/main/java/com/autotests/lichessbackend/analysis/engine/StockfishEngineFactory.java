@@ -29,6 +29,9 @@ public class StockfishEngineFactory {
         this.executable = Path.of(path).toAbsolutePath().normalize();
         this.limits = new EngineLimits(Math.toIntExact(moveTime.toMillis()), threads, hashMb);
         this.commandTimeout = commandTimeout;
+        if (commandTimeout.toMillis() < 100 || commandTimeout.toSeconds() > 30) {
+            throw new IllegalArgumentException("Invalid UCI command timeout");
+        }
     }
 
     public EngineLimits limits() { return limits; }

@@ -11,13 +11,14 @@ public enum MoveQuality {
     public boolean weak() { return this != BEST && this != GOOD && this != UNASSESSED; }
 
     public static MoveQuality classify(String actualMove, EngineEvaluation best, EngineEvaluation played) {
+        if (best.score().type() == EngineScore.Type.CP && played.score().type() == EngineScore.Type.CP &&
+                Math.min(best.depth(), played.depth()) < 8) return UNASSESSED;
         if (actualMove.equals(best.bestMove())) return BEST;
         boolean bestMate = best.score().type() == EngineScore.Type.MATE;
         boolean playedMate = played.score().type() == EngineScore.Type.MATE;
         if (playedMate && played.score().value() < 0 && !(bestMate && best.score().value() < 0)) return ALLOWS_MATE;
         if (bestMate && best.score().value() > 0 && !(playedMate && played.score().value() > 0)) return MISSED_MATE;
         if (bestMate || playedMate) return GOOD;
-        if (Math.min(best.depth(), played.depth()) < 8) return UNASSESSED;
         int loss = centipawnLoss(best.score(), played.score());
         if (loss >= 200) return BLUNDER;
         if (loss >= 100) return MISTAKE;

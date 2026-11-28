@@ -30,6 +30,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public record ApiError(Instant timestamp, int status, String error, String message,
                            Map<String, String> fieldErrors) {}
 
+    @ExceptionHandler(com.autotests.lichessbackend.analysis.engine.EngineException.class)
+    public ResponseEntity<Object> handleEngine(com.autotests.lichessbackend.analysis.engine.EngineException exception) {
+        log.warn("Chess engine unavailable", exception);
+        return error(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+    }
+
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<Object> handleNotFound(NotFoundException exception) {
         return error(HttpStatus.NOT_FOUND, exception.getMessage());

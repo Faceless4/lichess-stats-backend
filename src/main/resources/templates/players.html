@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Players</title>
     <script src="/js/players.js" defer></script>
+    <script src="/js/analysis.js" defer></script>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css"
           rel="stylesheet">
@@ -28,6 +29,37 @@
         <h2 id="sync-jobs-title" class="h5">My synchronizations</h2>
         <p>Jobs continue on the server. You can return to this page to check their status.</p>
         <ul id="sync-jobs" aria-live="polite"></ul>
+    </section>
+    <section class="mb-4" aria-labelledby="analysis-title">
+        <h2 id="analysis-title" class="h4">My game analysis</h2>
+        <p>Stockfish checks your moves. Scores are from your side of the board. Completed analyses are reused.</p>
+        <p id="analysis-message" role="status" aria-live="polite"></p>
+        <button id="analysis-refresh" type="button" class="btn btn-outline-primary mb-2">Refresh my games</button>
+        <div class="table-responsive">
+            <table class="table table-bordered">
+                <thead><tr><th>Game</th><th>Opponent</th><th>Color</th><th>Analysis</th><th>Actions</th></tr></thead>
+                <tbody id="analysis-games"></tbody>
+            </table>
+        </div>
+        <button id="analysis-games-prev" type="button" class="btn btn-sm btn-outline-secondary" disabled>Previous games</button>
+        <button id="analysis-games-next" type="button" class="btn btn-sm btn-outline-secondary" disabled>Next games</button>
+        <h3 class="h5 mt-3">Recent analysis jobs</h3>
+        <ul id="analysis-jobs" aria-live="polite"></ul>
+        <div id="analysis-results" hidden>
+            <h3 id="analysis-result-title" class="h5 mt-3">Analyzed moves</h3>
+            <p>CP loss is a search estimate: 100 centipawns = one pawn. Labels use 50/100/200 CP thresholds.
+                Shallow searches are marked unassessed. A mate score is kept separate from centipawns.</p>
+            <label><input id="analysis-weak-only" type="checkbox" checked> Show weak moves only</label>
+            <div class="table-responsive">
+                <table class="table table-bordered mt-2">
+                    <thead><tr><th>Move</th><th>Your move</th><th>Best move</th><th>Best / played score</th><th>CP loss</th><th>Quality</th><th>Position</th></tr></thead>
+                    <tbody id="analysis-moves"></tbody>
+                </table>
+            </div>
+            <p id="analysis-move-page" role="status"></p>
+            <button id="analysis-moves-prev" type="button" class="btn btn-sm btn-outline-secondary" disabled>Previous moves</button>
+            <button id="analysis-moves-next" type="button" class="btn btn-sm btn-outline-secondary" disabled>Next moves</button>
+        </div>
     </section>
     <form action="/api/players" method="post" data-player-form class="mb-4">
 

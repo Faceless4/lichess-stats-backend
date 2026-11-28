@@ -6,7 +6,7 @@ PostgreSQL 18 is used for local development, integration tests, and production. 
 
 ## Local Windows development
 
-Install PostgreSQL binaries and Java 25; Maven 3.9+ or the Maven wrapper is required.
+Use PowerShell 7 and install PostgreSQL binaries and Java 25; Maven 3.9+ or the Maven wrapper is required.
 The scripts discover PostgreSQL under `C:/Program Files/PostgreSQL`; alternatively set `POSTGRES_BIN` to its `bin` directory.
 
 ```powershell
@@ -160,11 +160,58 @@ Replay returns FEN positions with ply numbers and preceding UCI moves; ply zero 
 Other variants are archived and explicitly rejected by the replay API with 409.
 Legacy/manual games without a source return 404 for replay; synchronize again to backfill games within the recent-game limit.
 
-Stockfish execution, mistake detection, training attempts and cloud explanations are subsequent features.
-This foundation performs no paid AI calls. The next analysis module should consume immutable source versions,
-persist engine version/settings and results, and use player color when measuring move quality.
-Exercise selection should use engine-verified loss of evaluation; the language model should explain those verified facts.
-The agreed 5 EUR monthly explanation cap must be enforced transactionally before introducing paid calls.
+Stockfish execution and mistake detection are implemented below. Interactive training attempts and natural-language explanations are subsequent features.
+Analysis consumes immutable source versions and persists engine version/settings and results, using player color when measuring move quality.
+Future exercise selection and explanations should consume these engine results.
+Explanation integration is planned through your locally authenticated Codex CLI, using your ChatGPT plan allowance and cached responses.
+The chess-analysis feature itself makes no Codex or OpenAI API calls.
+
+## Chess analysis
+
+On `/players-page`, **My game analysis** lists the linked player's games. Click **Analyze**, then **View moves**.
+Progress survives leaving the page. Use the weak-move filter, inspect FEN and both engine continuations, or show every analyzed move.
+The action requires a synchronized, replayable source and a known player color. Unsupported variants and legacy games return 409.
+After syncing, use **Refresh my games** to load new games. The current import still covers only the configured recent-game window.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/me/games/{gameId}/analysis` | 202 with job and Location; repeated active requests coalesce; compatible completed results return 200 |
+| `GET /api/me/analysis-jobs` | My latest 20 analyses |
+| `GET /api/me/analysis-jobs/{id}` | Frozen source, engine/settings, progress, status and timestamps |
+| `DELETE /api/me/analysis-jobs/{id}` | Cancel queued/running work; keep already saved positions |
+| `GET /api/me/analysis-jobs/{id}/moves?weakOnly=true&page=0&size=50` | Paginated results; size 1–200; another account receives 404 |
+
+Only the linked player's moves are evaluated. Both searches start from the same root and full game history;
+`searchmoves` restricts the second search to the played move. If the played move is already best, the second search is unnecessary.
+Search state is reset between searches. UCI output is bounded; startup, pipe writes and reads have deadlines.
+The adapter rejects incomplete/bound-only scores and illegal principal variations, and terminates a failed or interrupted child process.
+
+Scores are relative to the player making the move. `CP` and `MATE` remain separate types.
+For CP scores, loss is `max(0, best - played)`: 50/100/200 centipawns classify inaccuracy/mistake/blunder.
+These are application heuristics, not Lichess accuracy labels or proof of an objective mistake.
+CP comparisons below depth 8 are `UNASSESSED`; slower winning mates and already-forced losing mates are not treated as new blunders.
+Missing a winning mate is `MISSED_MATE`; introducing a forced loss by mate is `ALLOWS_MATE`.
+Every saved result includes FEN, ply, actual/best move, both scores/depths and principal variations.
+
+Analysis jobs use an immutable source snapshot, player color, binary SHA-256, resource limits and rule version (`cp-loss-v1`).
+These inputs determine cache compatibility; a later source or engine/settings change requires new work.
+Changing the configured executable does not silently change the engine used by an already queued job.
+There are at most five queued/running jobs per account and one active engine across instances sharing a database.
+A renewable 30-second lease fences workers. Each own move is checkpointed transactionally; an expired lease can be reclaimed
+with the same saved positions, up to three attempts. The background CPU work holds no database transaction.
+An explicit task timeout fails the attempt; cancellation prevents additional checkpoints. Terminal partial results stay readable.
+Profile changes are blocked until pending sync and analysis jobs are completed or cancelled.
+
+- `analysis.stockfish.path`: trusted executable path, configurable through `STOCKFISH_PATH`.
+- `analysis.stockfish.move-time=1s`: 50 ms–5 s per search; checking a move can require two searches.
+- `analysis.stockfish.threads=1`: allowed range 1–4.
+- `analysis.stockfish.hash-mb=128`: allowed range 16–512.
+- `analysis.stockfish.command-timeout=5s`: additional UCI-operation deadline.
+- `analysis.job-timeout=15m`: per-attempt deadline, configurable from 30 s to 1 h for long games.
+- `analysis.worker-enabled=true`: disable on API-only instances; tests disable scheduled workers.
+
+Real-engine tests run when `STOCKFISH_PATH` or the default installed Windows executable is present.
+The CI workflow installs the pinned Linux build and checks its SHA-256 before testing.
 
 ## Database migrations and time
 
@@ -172,6 +219,7 @@ Applied V1–V4 migrations are unchanged. Add a new Flyway version for schema ch
 V1 creates the schema, V2 scopes game uniqueness to a player, V3 introduces canonical usernames and write locks,
 and V4 converts legacy timestamps to `TIMESTAMP(6) WITH TIME ZONE`.
 V5 adds versioned game sources; V6 adds personal profiles and registration admission; V7 adds the durable synchronization queue.
+V8 adds analysis jobs, lease coordination and per-move checkpoints. Previously applied migrations are unchanged.
 Existing case-colliding player names must be resolved before V3.
 The old in-memory H2 database is not copied automatically: a still-running legacy instance must export any needed data before shutdown.
 

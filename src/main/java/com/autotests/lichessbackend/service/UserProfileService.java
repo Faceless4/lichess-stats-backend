@@ -37,8 +37,9 @@ public class UserProfileService {
         lockUser(userId);
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM sync_jobs WHERE owner_id = ? AND status IN ('PENDING','RUNNING','RETRY_WAIT'))
-                """, Boolean.class, userId))) {
-            throw new ConflictException("Finish or cancel the current synchronization before changing your profile");
+                  OR EXISTS(SELECT 1 FROM analysis_jobs WHERE owner_id = ? AND status IN ('PENDING','RUNNING'))
+                """, Boolean.class, userId, userId))) {
+            throw new ConflictException("Finish or cancel active jobs before changing your profile");
         }
         writeLock.acquire(username);
         Player player = players.findByUsernameIgnoreCase(username).orElseGet(() -> {

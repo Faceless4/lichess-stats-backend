@@ -47,7 +47,7 @@
         <tr th:each="player : ${players.content}">
             <td th:text="${player.id}"></td>
             <td th:text="${player.username}"></td>
-            <td th:text="${player.createdAt}"></td>
+            <td><time th:datetime="${player.createdAt}" th:text="${player.createdAt}" data-local-time></time></td>
             <td>
                 <form th:action="@{/api/players/{username}/sync(username=${player.username})}" data-sync-form
                       method="post"

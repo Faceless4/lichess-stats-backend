@@ -6,7 +6,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,8 +27,8 @@ public class Player {
     @Column(nullable = false, unique = true)
     private String canonicalUsername;
 
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private Instant createdAt;
+    private Instant updatedAt;
 
     @OneToMany(mappedBy = "player", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Game> games = new ArrayList<>();
@@ -35,13 +36,14 @@ public class Player {
     @PrePersist
     public void onCreate() {
         canonicalUsername = PlayerUsername.canonical(username);
-        createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        createdAt = now;
+        updatedAt = now;
     }
 
     @PreUpdate
     public void onUpdate() {
         canonicalUsername = PlayerUsername.canonical(username);
-        updatedAt = LocalDateTime.now();
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 }

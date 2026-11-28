@@ -1,5 +1,13 @@
 'use strict';
 
+const localDateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+for (const element of document.querySelectorAll('time[data-local-time]')) {
+    const date = new Date(element.dateTime);
+    if (element.dateTime && !Number.isNaN(date.getTime())) {
+        element.textContent = localDateTime.format(date);
+    }
+}
+
 const message = document.getElementById('request-message');
 const forms = document.querySelectorAll('[data-player-form], [data-sync-form]');
 const authMessage = document.getElementById('auth-message');

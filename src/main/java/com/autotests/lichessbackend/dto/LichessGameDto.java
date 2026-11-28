@@ -5,7 +5,7 @@ import com.autotests.lichessbackend.util.GameResult;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Getter
 @AllArgsConstructor
@@ -21,5 +21,5 @@ public class LichessGameDto implements GameData {
     private String openingName;
     private String speed;
     private Boolean rated;
-    private LocalDateTime playedAt;
+    private Instant playedAt;
 }

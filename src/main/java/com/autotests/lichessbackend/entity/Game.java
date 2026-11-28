@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Entity
 @Table(name = "games", uniqueConstraints = @UniqueConstraint(
@@ -31,7 +31,7 @@ public class Game {
     private String openingName;
     private String speed;
     private Boolean rated;
-    private LocalDateTime playedAt;
+    private Instant playedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "player_id", nullable = false)

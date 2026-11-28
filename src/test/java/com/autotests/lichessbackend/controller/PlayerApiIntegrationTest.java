@@ -206,4 +206,33 @@ class PlayerApiIntegrationTest {
                 .andExpect(status().isOk()).andReturn();
         return "Bearer " + json.readTree(response.getResponse().getContentAsString()).get("token").asText();
     }
+
+    @Test
+    void instantContractAcceptsOffsetsAndRejectsZoneFreeDates() throws Exception {
+        String token = register("instant-api-user");
+        var admin = users.findByUsername("instant-api-user").orElseThrow();
+        admin.setRole(com.autotests.lichessbackend.util.Role.ADMIN);
+        users.save(admin);
+        importer.storeGames("instant-player", List.of());
+        long playerId = players.findByUsernameIgnoreCase("instant-player").orElseThrow().getId();
+        String body = """
+                {"playerId":%d,"lichessGameId":"instant-game","opponentUsername":"bob","result":"WIN",
+                 "playedAt":"2026-01-02T12:30:00.123456789+02:00"}
+                """.formatted(playerId);
+        var created = mvc.perform(post("/api/games").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.playedAt").value("2026-01-02T10:30:00.123456Z")).andReturn();
+        long gameId = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(get("/api/games/{id}", gameId).header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.playedAt").value("2026-01-02T10:30:00.123456Z"));
+        mvc.perform(get("/api/players/instant-player").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.createdAt", org.hamcrest.Matchers.endsWith("Z")));
+        String invalid = body.replace("instant-game", "zone-free-game")
+                .replace("2026-01-02T12:30:00.123456789+02:00", "2026-01-02T12:30:00");
+        mvc.perform(post("/api/games").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(invalid))
+                .andExpect(status().isBadRequest());
+    }
 }

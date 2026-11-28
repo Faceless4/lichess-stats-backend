@@ -52,7 +52,7 @@ class GameServiceTest {
         dto.setOpeningName("Italian");
         dto.setSpeed("blitz");
         dto.setRated(true);
-        dto.setPlayedAt(java.time.LocalDateTime.of(2026, 1, 2, 12, 30));
+        dto.setPlayedAt(java.time.Instant.parse("2026-01-02T12:30:00Z"));
         when(players.findById(1L)).thenReturn(Optional.of(player));
         when(games.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var result = service.addGame(dto);

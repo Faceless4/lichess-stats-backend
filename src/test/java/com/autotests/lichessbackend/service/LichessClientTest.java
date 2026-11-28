@@ -95,7 +95,7 @@ class LichessClientTest {
         var previous = java.util.TimeZone.getDefault();
         try {
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Honolulu"));
-            assertEquals(java.time.LocalDateTime.of(2024, 1, 1, 0, 0),
+            assertEquals(java.time.Instant.parse("2024-01-01T00:00:00Z"),
                     client.fetchGamesByUsername("alice", 30).getFirst().getPlayedAt());
         } finally {
             java.util.TimeZone.setDefault(previous);

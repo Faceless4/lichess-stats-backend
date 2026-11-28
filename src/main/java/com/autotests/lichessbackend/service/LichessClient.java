@@ -15,8 +15,6 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
 import java.time.Clock;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -120,9 +118,9 @@ public class LichessClient {
         boolean rated = gameNode.path("rated").asBoolean(false);
 
         long createdAtMillis = gameNode.path("createdAt").asLong(0L);
-        LocalDateTime playedAt = createdAtMillis == 0L
+        Instant playedAt = createdAtMillis == 0L
                 ? null
-                : LocalDateTime.ofInstant(Instant.ofEpochMilli(createdAtMillis), ZoneOffset.UTC);
+                : Instant.ofEpochMilli(createdAtMillis);
 
         return new LichessGameDto(
                 gameId,

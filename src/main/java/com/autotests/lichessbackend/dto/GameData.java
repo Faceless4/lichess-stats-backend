@@ -1,7 +1,7 @@
 package com.autotests.lichessbackend.dto;
 
 import com.autotests.lichessbackend.util.GameResult;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /** Fields shared by a manual request and an imported game, independent of persistence. */
 public interface GameData {
@@ -11,5 +11,5 @@ public interface GameData {
     String getOpeningName();
     String getSpeed();
     Boolean getRated();
-    LocalDateTime getPlayedAt();
+    Instant getPlayedAt();
 }

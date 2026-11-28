@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Getter
 @Setter
@@ -26,7 +26,7 @@ public class AddGameDto implements GameData {
     @Size(max = 255)
     private String speed;
     private Boolean rated;
-    private LocalDateTime playedAt;
+    private Instant playedAt;
     @NotNull
     @Positive
     private Long playerId;

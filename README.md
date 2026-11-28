@@ -20,6 +20,17 @@ Random database credentials and a random JWT key are saved in `.local/postgres/s
 The entire `.local` directory is ignored by Git; do not publish its contents.
 No existing PostgreSQL services or databases are changed by these scripts.
 
+Install the pinned local chess engine once:
+
+```powershell
+./scripts/Install-Stockfish.ps1
+```
+
+The installer downloads the official Stockfish 19 Windows universal build, verifies its pinned SHA-256,
+and keeps the archive, GPL license and executable under ignored `.local/stockfish`.
+`Start-Application.ps1` loads its path automatically. For a different installation or Linux, set `STOCKFISH_PATH`.
+The engine uses one CPU thread, 128 MiB hash and one second per search by default.
+
 To load database environment variables in an existing PowerShell session:
 
 ```powershell

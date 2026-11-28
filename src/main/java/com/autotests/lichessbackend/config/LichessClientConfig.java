@@ -14,11 +14,13 @@ public class LichessClientConfig {
     public RestClient lichessRestClient(RestClient.Builder builder,
             @Value("${lichess.base-url:https://lichess.org}") String baseUrl,
             @Value("${lichess.connect-timeout:5s}") Duration connectTimeout,
-            @Value("${lichess.read-timeout:30s}") Duration readTimeout) {
+            @Value("${lichess.read-timeout:30s}") Duration readTimeout,
+            @Value("${lichess.user-agent:lichess-stats-backend}") String userAgent) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
         return builder.baseUrl(baseUrl).requestFactory(factory)
+                .defaultHeader(HttpHeaders.USER_AGENT, userAgent)
                 .defaultHeader(HttpHeaders.ACCEPT, "application/x-ndjson").build();
     }
 }

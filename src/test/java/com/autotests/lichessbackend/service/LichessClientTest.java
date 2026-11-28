@@ -20,7 +20,7 @@ class LichessClientTest {
     void setUp() {
         var builder = RestClient.builder().baseUrl("https://lichess.org");
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new LichessClient(builder.build(), new ObjectMapper());
+        client = new LichessClient(builder.build(), new ObjectMapper(), java.time.Clock.systemUTC());
     }
 
     @Test
@@ -44,6 +44,16 @@ class LichessClientTest {
     void wrapsUpstreamErrors() {
         server.expect(anything()).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
         assertThrows(SyncException.class, () -> client.fetchGamesByUsername("alice", 30));
+        server.verify();
+    }
+
+    @Test
+    void rateLimitPreservesRetryAfterForTheCoordinator() {
+        server.expect(anything()).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "120"));
+        var before = java.time.Instant.now();
+        var exception = assertThrows(com.autotests.lichessbackend.exception.LichessRateLimitException.class,
+                () -> client.fetchGamesByUsername("alice", 30));
+        assertFalse(exception.retryAt().isBefore(before.plusSeconds(120)));
         server.verify();
     }
 

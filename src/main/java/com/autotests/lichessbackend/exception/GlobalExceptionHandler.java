@@ -14,12 +14,19 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.time.Instant;
+import java.time.Clock;
+import com.autotests.lichessbackend.util.RetryAfter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+    private final Clock clock;
+
+    public GlobalExceptionHandler(Clock clock) {
+        this.clock = clock;
+    }
     public record ApiError(Instant timestamp, int status, String error, String message,
                            Map<String, String> fieldErrors) {}
 
@@ -32,6 +39,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<Object> handleSyncException(SyncException exception) {
         log.error("Synchronization failed", exception);
         return error(HttpStatus.BAD_GATEWAY, exception.getMessage());
+    }
+
+    @ExceptionHandler(SyncUnavailableException.class)
+    public ResponseEntity<Object> handleSyncUnavailable(SyncUnavailableException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(RetryAfter.secondsUntil(exception.retryAt(), clock.instant())))
+                .body(new ApiError(clock.instant(), 503, "Service Unavailable", exception.getMessage(), Map.of()));
     }
 
     @ExceptionHandler(ConflictException.class)

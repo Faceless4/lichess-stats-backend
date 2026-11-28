@@ -10,6 +10,8 @@ The project uses Spring Boot 3.5.16. Mockito is attached explicitly as a test JV
 - AuthService registers regular users and authenticates credentials. Public registration never accepts a role.
 - PlayerService handles player queries and creation.
 - PlayerSyncService fetches games before invoking PlayerGameImportService.
+- Concurrent syncs for the same case-insensitive player share one in-flight fetch/import result. Followers have a bounded wait and never cancel the leader on timeout.
+- LichessRequestGate permits one upstream request at a time in this process. Requests for other players fail fast with 503/Retry-After while it is busy; 429 applies a shared cooldown.
 - PlayerGameImportService saves the fetched batch in one transaction. A failed batch rolls back entirely.
 - LichessClient receives RestClient and Spring's ObjectMapper through its constructor. HTTP timeouts and the import limit are configurable.
 - GameResult is a string-backed enum: WIN, LOSS, DRAW.
@@ -80,6 +82,22 @@ A run against H2 does not replace validation against a real PostgreSQL instance 
 - Synchronization imports only the latest 30 games by default (lichess.sync.max-games), not the complete history.
 - Player writes use 64 database lock buckets keyed by case-insensitive username. This coordinates creation and imports across instances; unrelated names sharing a bucket serialize too. Network requests occur before acquiring these locks.
 - Logging out removes the browser token; server-side JWT revocation is not implemented.
+- Sync coalescing and upstream admission are process-local. Deploy a single sync instance for a shared outbound identity; multiple replicas need a shared coordinator or a dedicated sync worker before enabling synchronization on every replica. Database write locks already coordinate persistence across instances.
+
+## Synchronization policy
+
+The synchronous API response is preserved. Network requests finish before the short import transaction begins.
+Only one Lichess request runs at a time, following the [official rate-limit guidance](https://github.com/lichess-org/api/blob/master/doc/specs/lichess-api.yaml).
+The client sends the configurable `lichess.user-agent` header (default `lichess-stats-backend`).
+
+- `lichess.sync.max-retries=1`: at most one automatic retry after a 429 (allowed range 0–3).
+- `lichess.sync.max-retry-delay=2s`: only short Retry-After delays are waited out automatically. Longer cooldowns return 503 immediately with a Retry-After header, rather than holding a servlet thread for a minute.
+- Retry-After accepts delta-seconds and HTTP dates; missing/invalid values use a one-minute cooldown. No other player can bypass that cooldown in this process.
+- `lichess.sync.join-timeout=90s`: bounds how long a duplicate request waits for the running sync. A timed-out or interrupted follower does not cancel the leader.
+- Both successes and failures remove the in-flight entry. A later request can start a new synchronization; no permanent result cache is introduced.
+- Fetch/import ordering, concurrent coalescing, admission limits, cooldowns, bounded retries, interruption, Retry-After parsing and HTTP 503 responses are covered by tests. Unit retry tests advance a clock instead of sleeping.
+
+Step 1 verification: 76 tests passed in both the H2 and isolated PostgreSQL 18 runs; executable JAR packaging and all 17 packaged-server HTTP smoke checks passed.
 
 ## Data integrity
 
@@ -132,7 +150,7 @@ Verification completed on Java 25:
 | Priority | Area | Recommended change and reason |
 | --- | --- | --- |
 | P1 | Supported dependencies | Plan and test a migration to a maintained Spring Boot generation, including the matching springdoc version. [3.5.16 is the last OSS release of 3.5.x](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/); a patch upgrade does not restore ongoing OSS support. Add dependency and GitHub Actions update checks to CI. |
-| P1 | Upstream request control | PlayerSyncService can issue concurrent external requests without a shared limiter. Add bounded concurrency, per-player request deduplication, and a bounded retry policy honoring Lichess 429/Retry-After responses. Preserve the current boundary that keeps network I/O outside write transactions. |
+| P1 | Multi-instance sync | Process-local admission, coalescing and bounded 429 retries are implemented. Before scaling sync across replicas with one outbound identity, introduce a shared coordinator or a dedicated sync worker; retain the existing transaction boundary. |
 | P2 | Statistics | StatsService loads every Game entity to count results and openings. Replace this with repository aggregate projections and a limited top-openings query so memory use does not grow with a player's history. Verify identical counts and tie ordering on H2 and PostgreSQL. |
 | P2 | Import queries | PlayerGameImportService performs an existence query per game. Fetch existing IDs for the batch in one query and use a set for duplicates within that batch; retain the database uniqueness constraint and write lock. |
 | P2 | Player lookups | PlayerRepository's case-insensitive username lookup applies a case-folding expression to username. Query the already unique, indexed canonicalUsername column using PlayerUsername.canonical to make the existing canonical index useful for reads. |

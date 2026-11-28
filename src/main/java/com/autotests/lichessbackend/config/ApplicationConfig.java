@@ -12,8 +12,15 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Clock;
+
 @Configuration
 public class ApplicationConfig {
+
+    @Bean
+    public Clock applicationClock() {
+        return Clock.systemUTC();
+    }
 
     @Bean
     public UserDetailsService userDetailsService(UserRepository userRepository) {

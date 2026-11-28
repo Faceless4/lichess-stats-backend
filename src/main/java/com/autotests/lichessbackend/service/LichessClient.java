@@ -3,14 +3,18 @@ package com.autotests.lichessbackend.service;
 import com.autotests.lichessbackend.dto.LichessGameDto;
 import com.autotests.lichessbackend.exception.SyncException;
 import com.autotests.lichessbackend.exception.NotFoundException;
+import com.autotests.lichessbackend.exception.LichessRateLimitException;
+import com.autotests.lichessbackend.util.RetryAfter;
 import com.autotests.lichessbackend.util.GameResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -22,10 +26,12 @@ public class LichessClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
-    public LichessClient(RestClient lichessRestClient, ObjectMapper objectMapper) {
+    public LichessClient(RestClient lichessRestClient, ObjectMapper objectMapper, Clock clock) {
         this.restClient = lichessRestClient;
         this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
     public List<LichessGameDto> fetchGamesByUsername(String username, int max) {
@@ -43,6 +49,10 @@ public class LichessClient {
                             .queryParam("accuracy", false)
                             .build(username))
                     .retrieve()
+                    .onStatus(status -> status.value() == 429, (request, upstreamResponse) -> {
+                        throw new LichessRateLimitException(RetryAfter.parse(
+                                upstreamResponse.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), clock.instant()));
+                    })
                     .onStatus(status -> status.value() == 404, (request, upstreamResponse) -> {
                         throw new NotFoundException("Lichess player not found: " + username);
                     })
@@ -74,7 +84,7 @@ public class LichessClient {
             log.debug("Mapped {} games from Lichess for user: {}", games.size(), username);
 
             return games;
-        } catch (NotFoundException exception) {
+        } catch (NotFoundException | LichessRateLimitException exception) {
             throw exception;
         } catch (Exception e) {
             log.error("Failed to fetch games from Lichess for user: {}", username, e);

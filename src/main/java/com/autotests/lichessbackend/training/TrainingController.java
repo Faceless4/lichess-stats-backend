@@ -28,6 +28,9 @@ public class TrainingController {
     @GetMapping("/exercises/{id}")
     public TrainingStore.Exercise get(@AuthenticationPrincipal User user, @PathVariable UUID id) { return store.exercise(user.getId(), id); }
 
+    @PostMapping("/exercises/{id}/next")
+    public TrainingStore.Exercise next(@AuthenticationPrincipal User user, @PathVariable UUID id) { return store.next(user.getId(), id); }
+
     @PostMapping("/exercises/{id}/attempts")
     public ResponseEntity<TrainingStore.Attempt> submit(@AuthenticationPrincipal User user, @PathVariable UUID id, @Valid @RequestBody Submit request) {
         var attempt = training.submit(user.getId(), id, request.requestId(), request.move());

@@ -188,6 +188,9 @@ Background game analysis itself makes no Codex calls. An explanation is requeste
 
 1. Synchronize games and wait for analysis to succeed.
 2. Click **Потренироваться** beside a game or a weak move. **Потренироваться на следующей ошибке** selects the next unsolved position.
+   Inside the trainer, **Следующая позиция** advances through all weak moves in game order, even before solving the current position.
+   The counter shows the current position and total; after the last position, **К первой позиции** restarts the cycle.
+   Navigation preserves attempts and solved progress. With only one weak move, the next-position button is disabled.
 3. The board opens before the original mistake, oriented toward your side. The answer stays hidden.
 4. Click or drag a piece to a legal destination, choose a promotion if needed, then click **Проверить ход**.
 5. Stockfish checks the move. A different move is accepted when its CP score is within 30 centipawns of the best,
@@ -221,6 +224,7 @@ Set it to zero to disable new generations. This application limit is independent
 | --- | --- |
 | `POST /api/me/training/exercises` | Start `{ "analysisJobId": "uuid", "ply": 32 }`; omit ply for the next unsolved position |
 | `GET /api/me/training/exercises/{id}` | Position, legal moves/previews and progress; excludes the solution |
+| `POST /api/me/training/exercises/{id}/next` | Next weak position in the same analysis, regardless of solved status; wraps to the first; 409 if only one exists |
 | `POST /api/me/training/exercises/{id}/attempts` | Check `{ "requestId": "uuid", "move": "f6g4" }`; reveal feedback after checking |
 | `GET /api/me/training/attempts/{id}` | Restore my attempt and engine feedback |
 | `POST /api/me/training/attempts/{id}/explanation` | Idempotently request or reuse its Codex explanation |

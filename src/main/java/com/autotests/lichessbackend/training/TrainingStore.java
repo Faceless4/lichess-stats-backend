@@ -19,7 +19,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class TrainingStore {
-    public record Exercise(UUID id, long gameId, int ply, String fen, String playerColor, List<String> legalMoves,
+    public record Exercise(UUID id, UUID analysisJobId, long gameId, int ply, int positionNumber, int totalPositions,
+                           String fen, String playerColor, List<String> legalMoves,
                            Map<String, TrainingResult.Step> previews, int attempts, boolean solved, UUID latestAttemptId) {}
     public record Attempt(UUID id, UUID exerciseId, String move, String status, TrainingResult result, String error, Instant createdAt) {}
     public record Position(UUID exerciseId, AnalysisJob job, MoveAssessment original, EnginePosition position) {}
@@ -36,30 +37,39 @@ public class TrainingStore {
         profiles.lockUser(owner);
         var job = analyses.get(owner, analysisId);
         if (job.status() != AnalysisJob.Status.SUCCEEDED) throw new ConflictException("Wait for the game analysis to finish before training");
-        var weak = analyses.moves(owner, analysisId, true, 0, 200).content();
-        // Up to 1024 own moves can exist in a source, so selection must cover every result page.
-        var candidates = new ArrayList<>(weak);
-        for (int page = 1; weak.size() == 200; page++) {
-            weak = analyses.moves(owner, analysisId, true, page, 200).content();
-            candidates.addAll(weak);
-        }
+        var candidates = analyses.weakPlies(owner, analysisId);
         if (candidates.isEmpty()) throw new NotFoundException("This analysis has no weak moves to train");
-        MoveAssessment chosen;
+        int chosen;
         if (requestedPly != null) {
-            chosen = candidates.stream().filter(move -> move.ply() == requestedPly).findFirst()
-                    .orElseThrow(() -> new NotFoundException("Weak move not found in this analysis"));
+            if (!candidates.contains(requestedPly)) throw new NotFoundException("Weak move not found in this analysis");
+            chosen = requestedPly;
         } else {
             var solved = new HashSet<>(jdbc.query("""
                     SELECT e.ply FROM training_exercises e JOIN training_attempts a ON a.exercise_id = e.id
                     WHERE e.owner_id = ? AND e.analysis_job_id = ? AND a.verdict = 'ACCEPTED'
                     """, (rs, row) -> rs.getInt(1), owner, analysisId));
-            chosen = candidates.stream().filter(move -> !solved.contains(move.ply())).findFirst().orElse(candidates.getFirst());
+            chosen = candidates.stream().filter(ply -> !solved.contains(ply)).findFirst().orElse(candidates.getFirst());
         }
+        return getOrCreate(owner, analysisId, chosen);
+    }
+
+    @Transactional
+    public Exercise next(long owner, UUID exerciseId) {
+        profiles.lockUser(owner);
+        var current = position(owner, exerciseId);
+        var candidates = analyses.weakPlies(owner, current.job().id());
+        if (candidates.size() < 2) throw new ConflictException("В этой партии только одна слабая позиция.");
+        int nextPly = candidates.stream().filter(ply -> ply > current.original().ply())
+                .findFirst().orElse(candidates.getFirst());
+        return getOrCreate(owner, current.job().id(), nextPly);
+    }
+
+    private Exercise getOrCreate(long owner, UUID analysisId, int ply) {
         UUID id = jdbc.query("SELECT id FROM training_exercises WHERE owner_id = ? AND analysis_job_id = ? AND ply = ?",
-                (rs, row) -> rs.getObject(1, UUID.class), owner, analysisId, chosen.ply()).stream().findFirst().orElse(null);
+                (rs, row) -> rs.getObject(1, UUID.class), owner, analysisId, ply).stream().findFirst().orElse(null);
         if (id == null) {
             id = UUID.randomUUID();
-            jdbc.update("INSERT INTO training_exercises(id, owner_id, analysis_job_id, ply) VALUES (?, ?, ?, ?)", id, owner, analysisId, chosen.ply());
+            jdbc.update("INSERT INTO training_exercises(id, owner_id, analysis_job_id, ply) VALUES (?, ?, ?, ?)", id, owner, analysisId, ply);
         }
         return exercise(owner, id);
     }
@@ -67,6 +77,7 @@ public class TrainingStore {
     @Transactional(readOnly = true)
     public Exercise exercise(long owner, UUID id) {
         var position = position(owner, id);
+        var plies = analyses.weakPlies(owner, position.job().id());
         var board = position.position().board();
         var last = jdbc.query("SELECT id FROM training_attempts WHERE owner_id = ? AND exercise_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
                 (rs, row) -> rs.getObject(1, UUID.class), owner, id).stream().findFirst().orElse(null);
@@ -77,7 +88,8 @@ public class TrainingStore {
             String uci = move.toString();
             previews.put(uci, TrainingResult.line(board.getFen(), List.of(uci)).getFirst());
         }
-        return new Exercise(id, position.job().gameId(), position.original().ply(), board.getFen(), position.job().playerColor().name(),
+        return new Exercise(id, position.job().id(), position.job().gameId(), position.original().ply(),
+                plies.indexOf(position.original().ply()) + 1, plies.size(), board.getFen(), position.job().playerColor().name(),
                 List.copyOf(previews.keySet()), Map.copyOf(previews), count, solved, last);
     }
 

@@ -10,6 +10,7 @@ import com.autotests.lichessbackend.repository.*;
 import com.autotests.lichessbackend.service.*;
 import com.autotests.lichessbackend.support.PostgresIntegrationSupport;
 import com.autotests.lichessbackend.util.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -44,6 +45,7 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
     @Autowired JwtService jwt;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
     @MockitoBean StockfishEngineFactory engines;
     @MockitoBean CoachGateway gateway;
     @Autowired CoachService coach;
@@ -56,6 +58,10 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
     }
 
     Fixture fixture() {
+        return fixture("e4 e5 Nf3 Nc6", false);
+    }
+
+    Fixture fixture(String moves, boolean allWeak) {
         var user = new User();
         user.setUsername("training-test-" + UUID.randomUUID()); user.setPassword("hash"); user.setRole(Role.USER);
         long owner = users.save(user).getId();
@@ -64,7 +70,7 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
         String gameId = "training-game-" + UUID.randomUUID();
         var payload = new LichessGamePayload(gameId, true, "standard", "blitz", 1704067200000L, LichessGamePayload.Status.DRAW,
                 new LichessGamePayload.Players(new LichessGamePayload.Side(new LichessGamePayload.User(name), null),
-                new LichessGamePayload.Side(new LichessGamePayload.User("opponent"), null)), null, null, "e4 e5 Nf3 Nc6", null, null);
+                new LichessGamePayload.Side(new LichessGamePayload.User("opponent"), null)), null, null, moves, null, null);
         var source = new ChessReplay().source(payload);
         importer.storeGames(name, List.of(new LichessGameDto(gameId, "opponent", GameResult.DRAW, null, "blitz", true,
                 source.playedAt(), source, PlayerColor.WHITE)));
@@ -72,13 +78,16 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
         var job = analyses.enqueue(owner, game.getId());
         var claim = analyses.claim().orElseThrow();
         analyses.engineStarted(claim, "Stockfish fixture");
-        for (int ply : List.of(1, 3)) {
-            String actual = ply == 1 ? "e2e4" : "g1f3";
-            String bestMove = ply == 1 ? actual : "d2d4";
+        var history = List.of(source.uciMoves().split(" "));
+        for (int ply = 1; ply <= history.size(); ply += 2) {
+            String actual = history.get(ply - 1);
+            var position = new EnginePosition(ChessReplay.START_FEN, history.subList(0, ply - 1));
+            boolean weak = allWeak || ply == 3;
+            String bestMove = !weak ? actual : ply == 3 ? "d2d4" : position.board().legalMoves().stream()
+                    .map(Object::toString).filter(move -> !move.equals(actual)).findFirst().orElseThrow();
             var best = eval(bestMove, 20);
-            var played = eval(actual, ply == 1 ? 20 : -100);
-            var history = ply == 1 ? List.<String>of() : List.of("e2e4", "e7e5");
-            analyses.save(claim, new MoveAssessment(ply, new EnginePosition(ChessReplay.START_FEN, history).board().getFen(),
+            var played = eval(actual, weak ? -100 : 20);
+            analyses.save(claim, new MoveAssessment(ply, position.board().getFen(),
                     actual, best, played, MoveQuality.centipawnLoss(best.score(), played.score()), MoveQuality.classify(actual, best, played)));
         }
         analyses.complete(claim);
@@ -199,6 +208,65 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
     }
 
     @Test
+    void nextPositionCyclesAllSixWeakMovesWithoutSolvingOrLaunchingAnalysis() throws Exception {
+        var fixture = fixture("e4 e5 Nf3 Nc6 Bc4 Bc5 d3 d6 Nc3 Nf6 O-O O-O", true);
+        String token = "Bearer " + jwt.generateToken(users.findById(fixture.owner).orElseThrow());
+        var current = store.start(fixture.owner, fixture.analysis, null);
+        UUID first = current.id();
+        var visited = new HashSet<UUID>();
+        var positions = new HashSet<String>();
+        for (int number = 1; number <= 6; number++) {
+            assertEquals(number * 2 - 1, current.ply());
+            assertTrue(visited.add(current.id()), "Next must not reopen a position before completing the cycle");
+            assertTrue(positions.add(current.fen()));
+            mvc.perform(get("/api/me/training/exercises/{id}", current.id()).header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.positionNumber").value(number))
+                    .andExpect(jsonPath("$.totalPositions").value(6)).andExpect(jsonPath("$.solved").value(false))
+                    .andExpect(jsonPath("$.attempts").value(0)).andExpect(jsonPath("$.best").doesNotExist());
+            var response = mvc.perform(post("/api/me/training/exercises/{id}/next", current.id()).header("Authorization", token))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            current = json.readValue(response, TrainingStore.Exercise.class);
+        }
+        assertEquals(first, current.id());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM training_attempts WHERE owner_id = ?", Integer.class, fixture.owner));
+        verify(engines, never()).open(anyString(), any());
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
+    void nextIncludesSolvedPositionsAndPreservesProgressAfterReload() {
+        var fixture = fixture("e4 e5 Nf3 Nc6 Bc4 Bc5 d3 d6 Nc3 Nf6 O-O O-O", true);
+        var solved = store.start(fixture.owner, fixture.analysis, 3);
+        var accepted = accepted(fixture, solved.id());
+        var firstUnsolved = store.start(fixture.owner, fixture.analysis, null);
+        assertEquals(1, firstUnsolved.ply());
+
+        var next = store.next(fixture.owner, firstUnsolved.id());
+        assertEquals(solved.id(), next.id());
+        assertTrue(next.solved());
+        assertEquals(1, next.attempts());
+        assertEquals(accepted.id(), next.latestAttemptId());
+        assertEquals(next, store.exercise(fixture.owner, next.id()));
+        assertEquals(2, next.positionNumber());
+        assertEquals(6, next.totalPositions());
+        assertEquals(fixture.analysis, next.analysisJobId());
+        assertEquals(5, store.next(fixture.owner, next.id()).ply());
+        assertEquals(firstUnsolved.id(), store.start(fixture.owner, fixture.analysis, null).id());
+    }
+
+    @Test
+    void singleWeakPositionReportsItsCountAndExplainsWhyThereIsNoNext() throws Exception {
+        var fixture = fixture();
+        var exercise = store.start(fixture.owner, fixture.analysis, null);
+        assertEquals(1, exercise.positionNumber());
+        assertEquals(1, exercise.totalPositions());
+        String token = "Bearer " + jwt.generateToken(users.findById(fixture.owner).orElseThrow());
+        mvc.perform(post("/api/me/training/exercises/{id}/next", exercise.id()).header("Authorization", token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("В этой партии только одна слабая позиция."));
+    }
+
+    @Test
     void exerciseHidesTheAnswerAndAnotherUserCannotReadOrSubmitIt() throws Exception {
         var first = fixture(); var second = fixture();
         var exercise = store.start(first.owner, first.analysis, 3);
@@ -208,6 +276,7 @@ class TrainingIntegrationTest extends PostgresIntegrationSupport {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.best").doesNotExist())
                 .andExpect(jsonPath("$.original").doesNotExist()).andExpect(jsonPath("$.legalMoves").isArray());
         mvc.perform(get("/api/me/training/exercises/{id}", exercise.id()).header("Authorization", secondToken)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/me/training/exercises/{id}/next", exercise.id()).header("Authorization", secondToken)).andExpect(status().isNotFound());
         mvc.perform(post("/api/me/training/exercises/{id}/attempts", exercise.id()).header("Authorization", secondToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"" + UUID.randomUUID() + "\",\"move\":\"b1c3\"}"))
                 .andExpect(status().isNotFound());

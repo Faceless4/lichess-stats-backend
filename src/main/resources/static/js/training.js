@@ -6,7 +6,7 @@
     const board = el('training-board');
     const glyphs = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
     const names = { p: 'пешка', n: 'конь', b: 'слон', r: 'ладья', q: 'ферзь', k: 'король' };
-    let exercise, analysisId, selected, chosen, attempt, requestId, explanation;
+    let exercise, selected, chosen, attempt, requestId, explanation;
     let displayFen, highlight = [], generation = 0, attemptTimer, coachTimer, checking = false, line = [], lineIndex = 0, lineName = '';
 
     async function api(path, method = 'GET', body) {
@@ -139,12 +139,19 @@
         el('training-reset').disabled = false;
         el('training-selection').textContent = 'Выберите фигуру и поле назначения. Лучший ход скрыт до попытки.';
         el('training-status').textContent = (exercise.playerColor === 'WHITE' ? 'Ход белых.' : 'Ход чёрных.') + ' Найдите хорошее продолжение.';
-        el('training-progress').textContent = `Проверенных попыток: ${exercise.attempts}. ${exercise.solved ? 'Позиция уже решена — можно повторить.' : ''}`;
+        renderProgress();
         el('training-last').hidden = !exercise.latestAttemptId;
         renderBoard();
     }
 
-    async function open(analysis, ply, savedExercise) {
+    function renderProgress() {
+        el('training-progress').textContent = `Позиция ${exercise.positionNumber} из ${exercise.totalPositions}. Проверенных попыток: ${exercise.attempts}. ${exercise.solved ? 'Позиция решена — можно повторить.' : ''}`;
+        el('training-another').disabled = exercise.totalPositions < 2;
+        el('training-another').textContent = exercise.totalPositions < 2 ? 'Других позиций в этой партии нет'
+            : exercise.positionNumber === exercise.totalPositions ? 'К первой позиции' : 'Следующая позиция';
+    }
+
+    async function open({ analysis, ply = null, savedExercise, nextExercise }) {
         const version = ++generation;
         clearTimeout(attemptTimer); clearTimeout(coachTimer);
         checking = false;
@@ -152,6 +159,8 @@
         board.replaceChildren();
         el('training-submit').disabled = true;
         el('training-reset').disabled = true;
+        el('training-another').disabled = true;
+        el('training-progress').textContent = '';
         el('training-last').hidden = true;
         el('training-promotion').hidden = true;
         el('training-coach-text').hidden = true;
@@ -159,13 +168,14 @@
         el('training-status').textContent = 'Загружаю позицию…';
         el('training-feedback').hidden = true;
         try {
-            const loaded = savedExercise ? await api('/exercises/' + savedExercise) : await api('/exercises', 'POST', { analysisJobId: analysis, ply });
+            const loaded = nextExercise ? await api('/exercises/' + nextExercise + '/next', 'POST')
+                : savedExercise ? await api('/exercises/' + savedExercise) : await api('/exercises', 'POST', { analysisJobId: analysis, ply });
             if (version !== generation) return;
-            exercise = loaded; analysisId = analysis || analysisId;
+            exercise = loaded;
             localStorage.setItem('training-exercise', exercise.id);
-            if (analysis) localStorage.setItem('training-analysis', analysis);
+            localStorage.setItem('training-analysis', exercise.analysisJobId);
             el('training-resume').hidden = false;
-            el('training-title').textContent = `Найдите хороший ход — партия ${exercise.gameId}, позиция ${exercise.ply}`;
+            el('training-title').textContent = `Найдите хороший ход — партия ${exercise.gameId}, ход ${Math.ceil(exercise.ply / 2)}${exercise.playerColor === 'BLACK' ? '…' : '.'}`;
             resetMove();
         } catch (error) { if (version === generation) el('training-status').textContent = error.message; }
     }
@@ -208,7 +218,7 @@
         const updated = await api('/exercises/' + exercise.id);
         if (version !== generation) return;
         exercise = updated;
-        el('training-progress').textContent = `Проверенных попыток: ${exercise.attempts}. ${exercise.solved ? 'Позиция решена.' : ''}`;
+        renderProgress();
         el('training-feedback').hidden = false;
         el('training-submit').disabled = true;
         el('training-verdict').textContent = { ACCEPTED: 'Хороший ход — засчитано!', TRY_AGAIN: 'Есть продолжение сильнее.', UNCERTAIN: 'Нужен более глубокий анализ.' }[result.verdict];
@@ -274,13 +284,15 @@
     el('training-line-prev').addEventListener('click', () => { if (lineIndex > 0) { lineIndex--; renderLine(); } });
     el('training-line-next').addEventListener('click', () => { if (lineIndex < line.length) { lineIndex++; renderLine(); } });
     el('training-coach-retry').addEventListener('click', () => loadExplanation(generation, true));
-    el('training-another').addEventListener('click', () => open(analysisId, null));
+    el('training-another').addEventListener('click', () => {
+        if (exercise && exercise.totalPositions > 1) open({ nextExercise: exercise.id });
+    });
     el('training-last').addEventListener('click', async () => {
         const version = generation;
         try { await showAttempt(await api('/attempts/' + exercise.latestAttemptId), version); }
         catch (error) { if (version === generation) el('training-status').textContent = error.message; }
     });
     el('training-resume').hidden = !localStorage.getItem('training-exercise');
-    el('training-resume').addEventListener('click', () => open(localStorage.getItem('training-analysis'), null, localStorage.getItem('training-exercise')));
-    window.ChessTrainer = { start: (analysis, ply = null) => open(analysis, ply) };
+    el('training-resume').addEventListener('click', () => open({ savedExercise: localStorage.getItem('training-exercise') }));
+    window.ChessTrainer = { start: (analysis, ply = null) => open({ analysis, ply }) };
 })();

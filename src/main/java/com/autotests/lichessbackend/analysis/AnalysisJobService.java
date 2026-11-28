@@ -109,6 +109,13 @@ public class AnalysisJobService {
     }
 
     @Transactional(readOnly = true)
+    public List<Integer> weakPlies(long ownerId, UUID id) {
+        get(ownerId, id);
+        return jdbc.query("SELECT ply FROM analysis_moves WHERE job_id = ? AND " + WEAK + " ORDER BY ply",
+                (rs, row) -> rs.getInt("ply"), id);
+    }
+
+    @Transactional(readOnly = true)
     public MoveAssessment move(long ownerId, UUID id, int ply) {
         get(ownerId, id);
         return jdbc.query("SELECT * FROM analysis_moves WHERE job_id = ? AND ply = ?", MOVE, id, ply).stream()

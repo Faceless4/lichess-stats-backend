@@ -1,154 +1,96 @@
 package com.autotests.lichessbackend.service;
 
 import com.autotests.lichessbackend.dto.LichessGameDto;
-import com.autotests.lichessbackend.exception.SyncException;
-import com.autotests.lichessbackend.exception.NotFoundException;
 import com.autotests.lichessbackend.exception.LichessRateLimitException;
-import com.autotests.lichessbackend.util.RetryAfter;
+import com.autotests.lichessbackend.exception.NotFoundException;
+import com.autotests.lichessbackend.exception.SyncException;
+import com.autotests.lichessbackend.integration.lichess.LichessGamePayload;
+import com.autotests.lichessbackend.integration.lichess.NdjsonReader;
 import com.autotests.lichessbackend.util.GameResult;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.autotests.lichessbackend.util.RetryAfter;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.cfg.CoercionAction;
+import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
+import com.fasterxml.jackson.databind.type.LogicalType;
 import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-import java.time.Instant;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-@Slf4j
 @Component
 public class LichessClient {
-
     private final RestClient restClient;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper payloadMapper;
     private final Clock clock;
 
     public LichessClient(RestClient lichessRestClient, ObjectMapper objectMapper, Clock clock) {
         this.restClient = lichessRestClient;
-        this.objectMapper = objectMapper;
+        this.payloadMapper = objectMapper.copy().enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        for (LogicalType type : List.of(LogicalType.Integer, LogicalType.Boolean)) {
+            payloadMapper.coercionConfigFor(type).setCoercion(CoercionInputShape.String, CoercionAction.Fail)
+                    .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                    .setCoercion(type == LogicalType.Integer ? CoercionInputShape.Boolean : CoercionInputShape.Integer,
+                            CoercionAction.Fail);
+        }
+        payloadMapper.coercionConfigFor(LogicalType.Textual)
+                .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail);
         this.clock = clock;
     }
 
     public List<LichessGameDto> fetchGamesByUsername(String username, int max) {
-        log.debug("Fetching games from Lichess. Username: {}, max: {}", username, max);
-
+        if (max < 1 || max > 500) throw new IllegalArgumentException("Import limit must be between 1 and 500 games");
         try {
-            String response = restClient.get()
-                    .uri(uriBuilder -> uriBuilder
-                            .path("/api/games/user/{username}")
-                            .queryParam("max", max)
-                            .queryParam("opening", true)
-                            .queryParam("moves", false)
-                            .queryParam("clocks", false)
-                            .queryParam("evals", false)
-                            .queryParam("accuracy", false)
-                            .build(username))
-                    .retrieve()
-                    .onStatus(status -> status.value() == 429, (request, upstreamResponse) -> {
-                        throw new LichessRateLimitException(RetryAfter.parse(
-                                upstreamResponse.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), clock.instant()));
-                    })
-                    .onStatus(status -> status.value() == 404, (request, upstreamResponse) -> {
-                        throw new NotFoundException("Lichess player not found: " + username);
-                    })
-                    .body(String.class);
-
-            if (response == null || response.isBlank()) {
-                log.warn("Empty response from Lichess for user: {}", username);
-                return List.of();
-            }
-
-            List<LichessGameDto> games = new ArrayList<>();
-            String[] lines = response.split("\\R");
-
-            log.trace("Lichess returned {} NDJSON lines for user: {}", lines.length, username);
-
-            for (String line : lines) {
-                if (line == null || line.isBlank()) {
-                    continue;
-                }
-
-                JsonNode gameNode = objectMapper.readTree(line);
-                String status = gameNode.path("status").asText();
-                if ("created".equals(status) || "started".equals(status) || "aborted".equals(status)) {
-                    continue;
-                }
-                games.add(mapGame(gameNode, username));
-            }
-
-            log.debug("Mapped {} games from Lichess for user: {}", games.size(), username);
-
-            return games;
-        } catch (NotFoundException | LichessRateLimitException exception) {
+            return restClient.get().uri(builder -> builder.path("/api/games/user/{username}")
+                            .queryParam("max", max).queryParam("opening", true).queryParam("moves", false)
+                            .queryParam("clocks", false).queryParam("evals", false).queryParam("accuracy", false).build(username))
+                    .exchange((request, response) -> {
+                        int status = response.getStatusCode().value();
+                        if (status == 429) throw new LichessRateLimitException(RetryAfter.parse(
+                                response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), clock.instant()));
+                        if (status == 404) throw new NotFoundException("Lichess player not found: " + username);
+                        if (status != 200) throw new SyncException("Lichess returned HTTP " + status);
+                        var games = new ArrayList<LichessGameDto>();
+                        NdjsonReader.read(response.getBody(), max, line -> {
+                            LichessGamePayload payload = parse(line);
+                            if (payload.hasResult()) games.add(map(payload, username));
+                        });
+                        return List.copyOf(games);
+                    });
+        } catch (NotFoundException | SyncException exception) {
             throw exception;
-        } catch (Exception e) {
-            log.error("Failed to fetch games from Lichess for user: {}", username, e);
-            throw new SyncException("Failed to fetch games from Lichess for user: " + username, e);
+        } catch (Exception exception) {
+            throw new SyncException("Failed to import Lichess games for player: " + username, exception);
         }
     }
 
-    private LichessGameDto mapGame(JsonNode gameNode, String username) {
-        String gameId = gameNode.path("id").asText();
-        if (gameId.isBlank() || gameId.length() > 255) {
-            throw new IllegalArgumentException("Missing or invalid game ID in Lichess response");
+    private LichessGamePayload parse(String line) {
+        try {
+            var payload = payloadMapper.readValue(line, LichessGamePayload.class);
+            if (payload == null) throw new IllegalArgumentException("Expected a game object");
+            return payload;
+        } catch (JsonProcessingException | IllegalArgumentException exception) {
+            throw new SyncException("Malformed Lichess game record", exception);
         }
-
-        JsonNode playersNode = gameNode.path("players");
-        JsonNode whiteNode = playersNode.path("white").path("user");
-        JsonNode blackNode = playersNode.path("black").path("user");
-
-        String whiteName = whiteNode.path("name").asText("");
-        String blackName = blackNode.path("name").asText("");
-
-        boolean playerIsWhite = username.equalsIgnoreCase(whiteName);
-        boolean playerIsBlack = username.equalsIgnoreCase(blackName);
-        if (playerIsWhite == playerIsBlack) {
-            throw new IllegalArgumentException("Lichess game does not identify the requested player's side");
-        }
-        String opponentUsername = playerIsWhite ? blackName : whiteName;
-
-        String winner = gameNode.path("winner").asText("");
-        GameResult result = resolveResult(playerIsWhite, winner);
-
-        String openingName = gameNode.path("opening").path("name").asText("Unknown opening");
-        String speed = gameNode.path("speed").asText("unknown");
-        boolean rated = gameNode.path("rated").asBoolean(false);
-
-        long createdAtMillis = gameNode.path("createdAt").asLong(0L);
-        Instant playedAt = createdAtMillis == 0L
-                ? null
-                : Instant.ofEpochMilli(createdAtMillis);
-
-        return new LichessGameDto(
-                gameId,
-                opponentUsername == null || opponentUsername.isBlank() ? "Unknown" : opponentUsername,
-                result,
-                openingName,
-                speed,
-                rated,
-                playedAt
-        );
     }
 
-    private GameResult resolveResult(boolean playerIsWhite, String winner) {
-        if (winner == null || winner.isBlank()) {
-            return GameResult.DRAW;
-        }
-        if (!"white".equals(winner) && !"black".equals(winner)) {
-            throw new IllegalArgumentException("Invalid winner in Lichess response");
-        }
-
-        if (playerIsWhite && "white".equalsIgnoreCase(winner)) {
-            return GameResult.WIN;
-        }
-
-        if (!playerIsWhite && "black".equalsIgnoreCase(winner)) {
-            return GameResult.WIN;
-        }
-
-        return GameResult.LOSS;
+    private LichessGameDto map(LichessGamePayload game, String username) {
+        boolean white = username.equalsIgnoreCase(game.players().white().username());
+        boolean black = username.equalsIgnoreCase(game.players().black().username());
+        if (white == black) throw new SyncException("Lichess game does not identify the requested player's side");
+        var opponent = white ? game.players().black() : game.players().white();
+        var result = game.winner() == null ? GameResult.DRAW
+                : (white == (game.winner() == LichessGamePayload.Color.WHITE) ? GameResult.WIN : GameResult.LOSS);
+        return new LichessGameDto(game.id(), opponent.displayName(), result,
+                game.opening() == null ? "Unknown opening" : game.opening().name(), game.speed(), game.rated(),
+                Instant.ofEpochMilli(game.createdAt()));
     }
 }

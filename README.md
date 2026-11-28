@@ -87,6 +87,13 @@ All integration, migration, concurrency, query-count and real HTTP tests run aga
 
 ## Synchronization settings
 
+Lichess NDJSON is parsed incrementally into typed records. Required fields, JSON scalar types,
+known statuses, and status/winner consistency are validated before any import transaction starts.
+Unfinished and unscored unknown-finish games are skipped; a decisive status without a winner fails the batch.
+Imports accept at most 500 requested records, 256 KiB per line, and 8 MiB per response.
+The reader checks interruption and a monotonic 60-second processing deadline between reads;
+an individual blocked read is bounded separately by the configured socket read timeout.
+
 - `lichess.sync.max-games=30`: recent-game request limit.
 - `lichess.connect-timeout=5s`, `lichess.read-timeout=30s`.
 - `lichess.user-agent=lichess-stats-backend`.

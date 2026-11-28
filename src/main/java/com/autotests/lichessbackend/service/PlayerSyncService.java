@@ -29,7 +29,7 @@ public class PlayerSyncService {
                              LichessRequestGate requestGate,
                              @Value("${lichess.sync.max-games:30}") int maxGames,
                              @Value("${lichess.sync.join-timeout:90s}") Duration joinTimeout) {
-        if (maxGames <= 0 || joinTimeout.isNegative() || joinTimeout.isZero()) {
+        if (maxGames <= 0 || maxGames > 500 || joinTimeout.isNegative() || joinTimeout.isZero()) {
             throw new IllegalArgumentException("Maximum number of games and sync join timeout must be positive");
         }
         this.lichessClient = lichessClient;

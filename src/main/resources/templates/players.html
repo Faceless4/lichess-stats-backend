@@ -17,6 +17,13 @@
 
     <p id="auth-message" hidden>Sign in to add players or synchronize games. <a href="/login.html">Sign in</a></p>
     <p id="request-message" role="status" aria-live="polite"></p>
+    <form action="/api/me/lichess-profile" data-profile-form class="mb-4">
+        <label for="profile-username" class="form-label">My Lichess profile</label>
+        <input id="profile-username" name="username" required minlength="2" maxlength="30"
+               pattern="[A-Za-z0-9_-]+" class="form-control">
+        <p class="form-text">Enter your account for personal training. Account ownership is not yet verified through Lichess.</p>
+        <button type="submit" class="btn btn-primary">Link profile</button>
+    </form>
     <form action="/api/players" method="post" data-player-form class="mb-4">
 
         <div class="mb-3">
@@ -50,6 +57,7 @@
             <td><time th:datetime="${player.createdAt}" th:text="${player.createdAt}" data-local-time></time></td>
             <td>
                 <form th:action="@{/api/players/{username}/sync(username=${player.username})}" data-sync-form
+                      th:data-username="${player.username}"
                       method="post"
                       class="d-inline">
                     <button type="submit" class="btn btn-sm btn-success">

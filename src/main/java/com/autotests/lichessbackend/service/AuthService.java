@@ -21,17 +21,20 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
+    private final RegistrationGate registrationGate;
 
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
-                       AuthenticationManager authenticationManager) {
+                       AuthenticationManager authenticationManager, RegistrationGate registrationGate) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.authenticationManager = authenticationManager;
+        this.registrationGate = registrationGate;
     }
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        registrationGate.check();
         if (userRepository.findByUsername(request.username()).isPresent()) {
             throw new ConflictException("Username already exists");
         }

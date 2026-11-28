@@ -9,8 +9,40 @@ for (const element of document.querySelectorAll('time[data-local-time]')) {
 }
 
 const message = document.getElementById('request-message');
-const forms = document.querySelectorAll('[data-player-form], [data-sync-form]');
+const forms = document.querySelectorAll('[data-player-form], [data-sync-form], [data-profile-form]');
 const authMessage = document.getElementById('auth-message');
+let profileUsername = null;
+
+function refreshSyncButtons() {
+    for (const form of document.querySelectorAll('[data-sync-form]')) {
+        form.querySelector('button').disabled = !localStorage.getItem('token') ||
+            form.dataset.username.toLowerCase() !== profileUsername?.toLowerCase();
+    }
+}
+
+async function loadProfile() {
+    refreshSyncButtons();
+    if (!localStorage.getItem('token')) return;
+    try {
+        const response = await fetch('/api/me/lichess-profile', {
+            headers: { Authorization: 'Bearer ' + localStorage.getItem('token') }
+        });
+        if (response.ok) {
+            profileUsername = (await response.json()).username;
+            document.getElementById('profile-username').value = profileUsername;
+        } else if (response.status === 401) {
+            localStorage.removeItem('token');
+            showSignInRequired();
+        } else if (response.status !== 404) {
+            message.textContent = 'Cannot load your profile. Please try again.';
+        }
+    } catch {
+        message.textContent = 'Cannot connect to the server. Please try again.';
+    }
+    refreshSyncButtons();
+}
+
+loadProfile();
 
 function showSignInRequired() {
     authMessage.hidden = false;
@@ -36,8 +68,8 @@ for (const form of forms) {
         message.textContent = 'Saving…';
         try {
             const headers = { Authorization: 'Bearer ' + token };
-            const options = { method: 'POST', headers };
-            if (form.hasAttribute('data-player-form')) {
+            const options = { method: form.hasAttribute('data-profile-form') ? 'PUT' : 'POST', headers };
+            if (form.hasAttribute('data-player-form') || form.hasAttribute('data-profile-form')) {
                 headers['Content-Type'] = 'application/json';
                 options.body = JSON.stringify({ username: new FormData(form).get('username') });
             }
@@ -60,6 +92,7 @@ for (const form of forms) {
             message.textContent = 'Cannot connect to the server. Please try again.';
         } finally {
             button.disabled = !localStorage.getItem('token');
+            refreshSyncButtons();
         }
     });
 }

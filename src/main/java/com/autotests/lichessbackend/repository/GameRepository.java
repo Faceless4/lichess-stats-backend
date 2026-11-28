@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Set;
 
 public interface GameRepository extends JpaRepository<Game, Long> {
+    org.springframework.data.domain.Page<Game> findByPlayerId(Long playerId, Pageable pageable);
+    boolean existsByIdAndPlayerId(Long id, Long playerId);
     boolean existsByPlayerAndLichessGameId(Player player, String lichessGameId);
     boolean existsByLichessGameId(String lichessGameId);
     List<Game> findAllByPlayer(Player player);

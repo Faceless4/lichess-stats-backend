@@ -7,6 +7,10 @@ import com.autotests.lichessbackend.dto.SyncResponseDto;
 import com.autotests.lichessbackend.service.PlayerService;
 import com.autotests.lichessbackend.service.PlayerSyncService;
 import com.autotests.lichessbackend.service.StatsService;
+import com.autotests.lichessbackend.service.UserProfileService;
+import com.autotests.lichessbackend.entity.User;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.AccessDeniedException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import com.autotests.lichessbackend.util.PlayerUsername;
@@ -23,15 +27,22 @@ public class PlayerController {
     private final PlayerService playerService;
     private final PlayerSyncService playerSyncService;
     private final StatsService statsService;
+    private final UserProfileService profiles;
 
-    public PlayerController(PlayerService playerService, StatsService statsService, PlayerSyncService playerSyncService) {
+    public PlayerController(PlayerService playerService, StatsService statsService, PlayerSyncService playerSyncService,
+                            UserProfileService profiles) {
         this.playerService = playerService;
         this.playerSyncService = playerSyncService;
         this.statsService = statsService;
+        this.profiles = profiles;
     }
 
     @PostMapping("/{username}/sync")
-    public SyncResponseDto sync(@PathVariable @Pattern(regexp = PlayerUsername.PATTERN) String username) {
+    public SyncResponseDto sync(@AuthenticationPrincipal User user,
+            @PathVariable @Pattern(regexp = PlayerUsername.PATTERN) String username) {
+        if (!profiles.get(user.getId()).username().equalsIgnoreCase(username)) {
+            throw new AccessDeniedException("Synchronization is restricted to your linked profile");
+        }
         log.info("REST sync request for player: {}", username);
         return playerSyncService.syncPlayerGames(username);
     }

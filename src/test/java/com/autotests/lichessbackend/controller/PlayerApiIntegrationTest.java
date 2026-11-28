@@ -94,6 +94,9 @@ class PlayerApiIntegrationTest extends com.autotests.lichessbackend.support.Post
     @Test
     void authenticatedUserCanSyncThroughApiUsedByForm() throws Exception {
         String token = register("sync-ui-user");
+        mvc.perform(put("/api/me/lichess-profile").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"sync-ui-player\"}"))
+                .andExpect(status().isOk());
         when(client.fetchGamesByUsername("sync-ui-player", 30)).thenReturn(List.of(
                 new LichessGameDto("sync-ui-game", "opponent", GameResult.WIN, null, "blitz", true, null)));
         mvc.perform(post("/api/players/sync-ui-player/sync").header("Authorization", token))
@@ -206,6 +209,36 @@ class PlayerApiIntegrationTest extends com.autotests.lichessbackend.support.Post
                 .andExpect(status().isOk()).andReturn();
         return "Bearer " + json.readTree(response.getResponse().getContentAsString()).get("token").asText();
     }
+
+    @Test
+    void profilesArePersonalAndSyncCannotTargetAnotherPlayer() throws Exception {
+        String first = register("profile-first");
+        String second = register("profile-second");
+        mvc.perform(get("/api/me/lichess-profile").header("Authorization", first)).andExpect(status().isNotFound());
+        for (String token : List.of(first, second)) {
+            mvc.perform(put("/api/me/lichess-profile").header("Authorization", token)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"Profile-Player\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.ownershipVerified").value(false));
+        }
+        mvc.perform(get("/api/me/lichess-profile").header("Authorization", first))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("Profile-Player"));
+        mvc.perform(post("/api/players/another-player/sync").header("Authorization", first))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/me/lichess-profile").header("Authorization", first)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"bad name\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(client);
+        importer.storeGames("other-profile-games", List.of(new LichessGameDto(
+                "other-profile-game", "opponent", GameResult.DRAW, null, "blitz", false, null)));
+        var other = players.findByUsernameIgnoreCase("other-profile-games").orElseThrow();
+        long gameId = games.findAllByPlayer(other).getFirst().getId();
+        mvc.perform(get("/api/me/games/{id}/positions", gameId).header("Authorization", first))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/me/games").header("Authorization", first))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Autowired com.autotests.lichessbackend.repository.GameRepository games;
 
     @Test
     void instantContractAcceptsOffsetsAndRejectsZoneFreeDates() throws Exception {
